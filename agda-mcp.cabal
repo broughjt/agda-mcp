@@ -45,9 +45,9 @@ library
   hs-source-dirs: src
   exposed-modules:
     AgdaMCP
-    AgdaMCP.Tools.Options
-    AgdaMCP.Tools.Render
-    AgdaMCP.Tools.Source
+    AgdaMCP.Options
+    AgdaMCP.Render
+    AgdaMCP.Source
   build-depends:
       Agda == 2.9.*,
       agda-mcp:interaction,

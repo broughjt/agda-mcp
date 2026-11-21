@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module AgdaMCP.Tools.Options (
+module AgdaMCP.Options (
   Outcome (..),
   parseOptions,
 ) where

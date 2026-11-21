@@ -10,7 +10,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 
 import AgdaMCP.Interaction (Position (..), Span (..))
-import AgdaMCP.Tools.Source (
+import AgdaMCP.Source (
   Source (..),
   SpliceViolation (..),
   checkClauseSpan,

@@ -7,7 +7,7 @@ import System.Exit (exitFailure, exitSuccess)
 import System.IO (BufferMode (..), hSetBuffering, stderr)
 
 import AgdaMCP (handlers, serverInfo)
-import AgdaMCP.Tools.Options (Outcome (Helped, Parsed, Rejected), parseOptions)
+import AgdaMCP.Options (Outcome (Helped, Parsed, Rejected), parseOptions)
 
 main :: IO ()
 main = do

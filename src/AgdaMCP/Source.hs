@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module AgdaMCP.Tools.Source (
+module AgdaMCP.Source (
   Source (..),
   SourceRefusal (..),
   SourceUnreadable (..),

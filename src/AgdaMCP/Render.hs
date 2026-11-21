@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module AgdaMCP.Tools.Render (
+module AgdaMCP.Render (
   renderSpan,
   renderShape,
   renderContextEntry,
@@ -33,7 +33,7 @@ import AgdaMCP.Interaction (
   Span (..),
   Warning (..),
  )
-import AgdaMCP.Tools.Source (SourceRefusal (..))
+import AgdaMCP.Source (SourceRefusal (..))
 
 {- | Either "n:a-b" if the start and end lines are the same, or "n:a-m:b"
 otherwise.
