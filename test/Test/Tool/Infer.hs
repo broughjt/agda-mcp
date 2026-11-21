@@ -118,7 +118,7 @@ renderResponseTests =
             ( rendered
                 [ "Could not infer the type of the expression at ?0:"
                 , ""
-                , "  1.5: error: [ParseError]"
+                , "  FIXTURE:17.12: error: [ParseError]"
                 , "  <EOF><ERROR> ..."
                 ]
             )
@@ -266,7 +266,7 @@ sessionTests warm =
               >>= liftIO . expectLoadOk "load"
           response <- Infer.infer (inferRequest (LoadId 1) 5 "suc (")
           liftIO $ response @?= ResponseUnknownGoal 5
-    , testCase "a parse error is a failure carrying expression-relative positions" $
+    , testCase "a parse error is a failure positioned in the file" $
         withFixtureToolSession warm "test/fixtures/InferCheck.agda" $ \path -> do
           _ <-
             Load.load Load.Request {Load.loadRequestPath = path}
@@ -275,7 +275,7 @@ sessionTests warm =
           liftIO $ case response of
             ResponseFailed goalId e -> do
               goalId @?= 0
-              errorMessage e @?= parseError
+              Text.replace (Text.pack path) "FIXTURE" (errorMessage e) @?= parseError
             other ->
               assertFailure $
                 "expected the unparseable expression to fail, got " <> show other
@@ -355,7 +355,7 @@ plainError message =
 -- Observed against InferCheck.agda's ?0 : ℕ at Simplified.
 
 parseError :: Text
-parseError = "1.5: error: [ParseError]\n<EOF><ERROR> ..."
+parseError = "FIXTURE:17.12: error: [ParseError]\n<EOF><ERROR> ..."
 
 -- Observed against CubicalBoundary.agda's ?0 : A.
 

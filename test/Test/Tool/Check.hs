@@ -149,7 +149,7 @@ renderResponseTests =
             ( rendered
                 [ "The expression does not check at ?0:"
                 , ""
-                , "  1.1-3: error: [UnequalTypes]"
+                , "  FIXTURE:17.8-10: error: [UnequalTypes]"
                 , "  The type"
                 , "    ⊤"
                 , "  is not a subtype of"
@@ -163,7 +163,7 @@ renderResponseTests =
             ( rendered
                 [ "The expression does not check at ?3:"
                 , ""
-                , "  1.5: error: [ParseError]"
+                , "  FIXTURE:17.12: error: [ParseError]"
                 , "  <EOF><ERROR> ..."
                 ]
             )
@@ -180,7 +180,7 @@ renderResponseTests =
             ( rendered
                 [ "The expression does not check at ?0:"
                 , ""
-                , "  1.1-3: error: [UnequalTypes]"
+                , "  FIXTURE:17.8-10: error: [UnequalTypes]"
                 , "  The type"
                 , "    ⊤"
                 , "  is not a subtype of"
@@ -204,7 +204,7 @@ sessionTests warm =
               >>= liftIO . expectLoadOk "load"
           response <- Check.check (checkRequest (LoadId 1) 5 "suc (")
           liftIO $ response @?= ResponseUnknownGoal 5
-    , testCase "a parse error is a failure carrying expression-relative positions" $
+    , testCase "a parse error is a failure positioned in the file" $
         withFixtureToolSession warm "test/fixtures/InferCheck.agda" $ \path -> do
           _ <-
             Load.load Load.Request {Load.loadRequestPath = path}
@@ -213,7 +213,7 @@ sessionTests warm =
           liftIO $ case response of
             ResponseFailed goalId e -> do
               goalId @?= 0
-              errorMessage e @?= parseError
+              Text.replace (Text.pack path) "FIXTURE" (errorMessage e) @?= parseError
             other ->
               assertFailure $
                 "expected the unparseable expression to fail, got " <> show other
@@ -226,7 +226,7 @@ sessionTests warm =
           liftIO $ case response of
             ResponseFailed goalId e -> do
               goalId @?= 0
-              errorMessage e @?= ttCheckError
+              Text.replace (Text.pack path) "FIXTURE" (errorMessage e) @?= ttCheckError
             other ->
               assertFailure $
                 "expected the ill-typed expression to fail, got " <> show other
@@ -290,12 +290,12 @@ plainError message =
 -- Observed against InferCheck.agda's ?0 : ℕ at Simplified.
 
 parseError :: Text
-parseError = "1.5: error: [ParseError]\n<EOF><ERROR> ..."
+parseError = "FIXTURE:17.12: error: [ParseError]\n<EOF><ERROR> ..."
 
 ttCheckError :: Text
 ttCheckError =
   rendered
-    [ "1.1-3: error: [UnequalTypes]"
+    [ "FIXTURE:17.8-10: error: [UnequalTypes]"
     , "The type"
     , "  ⊤"
     , "is not a subtype of"

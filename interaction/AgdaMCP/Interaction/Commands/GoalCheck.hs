@@ -11,9 +11,9 @@ import Agda.Syntax.Abstract (Expr)
 import Agda.Syntax.Abstract.Pretty (prettyATop)
 import Agda.Syntax.Common (InteractionId)
 import Agda.Syntax.Common.Pretty (render)
-import Agda.Syntax.Position (noRange)
 import Agda.Syntax.Translation.InternalToAbstract (reify)
 import Agda.TypeChecking.Monad (withInteractionId)
+import Agda.TypeChecking.Monad.MetaVars (getInteractionRange)
 import Agda.TypeChecking.Rules.Term (checkExpr, isType_)
 import Control.Exception (Exception, throwIO)
 import Control.Monad.IO.Class (liftIO)
@@ -54,7 +54,8 @@ goalCheckInternal (Request normalization goalId expression) =
       -- deliberately), and normalizes/reifies the elaborated term.
       elaborated <-
         liftLocalState $ withInteractionId goalId $ do
-          expression' <- parseExprIn goalId noRange $ Text.unpack expression
+          range <- getInteractionRange goalId
+          expression' <- parseExprIn goalId range $ Text.unpack expression
           goalType <- typeOfMeta AsIs goalId
           term <- case goalType of
             OfType _ ty -> checkExpr expression' =<< isType_ ty

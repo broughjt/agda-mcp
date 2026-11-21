@@ -11,8 +11,8 @@ import Agda.Interaction.Command (CommandM, liftLocalState)
 import Agda.Syntax.Abstract.Pretty (prettyATop)
 import Agda.Syntax.Common (InteractionId)
 import Agda.Syntax.Common.Pretty (pretty, render)
-import Agda.Syntax.Position (noRange)
 import Agda.TypeChecking.Monad (withInteractionId)
+import Agda.TypeChecking.Monad.MetaVars (getInteractionRange)
 import Control.Monad.State (lift)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -63,7 +63,8 @@ goalInferInternal (Request normalization goalId expression) =
       -- expressions to the layer above.
       (inferredType, faces) <-
         liftLocalState $ withInteractionId goalId $ do
-          parsed <- parseExprIn goalId noRange (Text.unpack expression)
+          range <- getInteractionRange goalId
+          parsed <- parseExprIn goalId range $ Text.unpack expression
           typeAndFacesInMeta goalId normalization parsed
       -- Rendered at display scope (no @withInteractionId@), matching EmacsTop's
       -- @auxDoc@: @prettyATop@ the type, plain @pretty@ each face.
