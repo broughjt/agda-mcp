@@ -75,18 +75,39 @@
         packageName = "agda-mcp";
         # The test suite resolves the pinned standard library through
         # AGDA_MCP_STDLIB, so the check phase needs it exactly as the dev shell
-        # does. Without it every case fails on a missing library.
+        # does. Without it every case fails on a missing library. It also starts
+        # the daemon from PATH, where `cabal test` puts it and Setup does not.
         unwrapped = pkgs.haskell.lib.overrideCabal (haskellPackages.callCabal2nix packageName ./. { }) (
           drv: {
             preCheck = (drv.preCheck or "") + ''
               export AGDA_MCP_STDLIB=${standardLibrary}
+              export PATH=$PWD/dist/build/agda-mcp-daemon:$PATH
             '';
             # Agda is built without profiling libraries, so ours cannot have them.
             enableLibraryProfiling = false;
           }
         );
+        # The clients find the daemon on PATH, so each is wrapped to put this
+        # package's daemon first there, and the daemon is wrapped to start every
+        # session from the given Agda arguments.
+        wrapped =
+          agdaArguments:
+          pkgs.runCommand packageName
+            {
+              nativeBuildInputs = [ pkgs.makeWrapper ];
+              meta.mainProgram = packageName;
+            }
+            ''
+              mkdir -p $out/bin
+              makeWrapper ${unwrapped}/bin/agda-mcp-daemon $out/bin/agda-mcp-daemon \
+                --add-flags ${pkgs.lib.escapeShellArg (pkgs.lib.escapeShellArgs agdaArguments)}
+              for client in agda-mcp agdai; do
+                makeWrapper ${unwrapped}/bin/$client $out/bin/$client \
+                  --prefix PATH : $out/bin
+              done
+            '';
         # Mirrors `agda.withPackages` by cooking up a libraries file listing the
-        # selected libraries and then passing `--library-file` in a wrapper.
+        # selected libraries and starting the daemon with `--library-file`.
         withPackages =
           selection:
           let
@@ -95,17 +116,8 @@
               pkgs.lib.concatMapStringsSep "\n" (library: "${library}/${library.libraryFile}") selected
             );
           in
-          pkgs.runCommand "${packageName}-with-packages"
-            {
-              nativeBuildInputs = [ pkgs.makeWrapper ];
-              meta.mainProgram = packageName;
-            }
-            ''
-              mkdir -p $out/bin
-              makeWrapper ${unwrapped}/bin/${packageName} $out/bin/${packageName} \
-                --add-flags "--library-file=${libraries}"
-            '';
-        package = unwrapped // { inherit unwrapped withPackages; };
+          wrapped [ "--library-file=${libraries}" ];
+        package = wrapped [ ] // { inherit unwrapped withPackages; };
       in
       {
         packages = {
