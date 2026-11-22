@@ -8,11 +8,8 @@ module Test.Harness (
   withStagedFiles,
 ) where
 
-import Agda.Interaction.Options (
-  CommandLineOptions (..),
-  defaultOptions,
- )
 import Control.Monad.State (runStateT)
+import Data.Text qualified as Text
 import System.Directory (
   copyFile,
   listDirectory,
@@ -47,8 +44,8 @@ withWarmSession k =
     writeFile librariesFile (standardLibrary </> "standard-library.agda-lib\n")
     stageFiles directory ["test/fixtures/Warmup.agda"]
     state <-
-      newInteractionState
-        defaultOptions {optOverrideLibrariesFile = Just librariesFile}
+      newInteractionState ["--library-file", Text.pack librariesFile]
+        >>= either (throwIO . userError . Text.unpack) pure
     (response, warmed) <-
       runStateT
         ( Load.load

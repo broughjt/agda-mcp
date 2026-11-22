@@ -38,6 +38,7 @@ library interaction
     AgdaMCP.Interaction.Commands.MakeCase
     AgdaMCP.Interaction.Commands.Metas
     AgdaMCP.Interaction.Commands.Refine
+    AgdaMCP.Interaction.Source
   other-modules:
     AgdaMCP.Interaction.Extract
     AgdaMCP.Interaction.GiveFamily
@@ -57,11 +58,9 @@ library
   hs-source-dirs: src
   exposed-modules:
     AgdaMCP
-    AgdaMCP.Options
     AgdaMCP.Render
     AgdaMCP.Source
   build-depends:
-      Agda == 2.9.*,
       agda-mcp:interaction,
       agda-mcp:model,
       aeson,
@@ -70,7 +69,6 @@ library
       containers,
       mcp-server >= 0.3.0.1 && < 0.4,
       mtl,
-      optparse-applicative,
       text
   default-language: GHC2021
   ghc-options:
@@ -88,7 +86,6 @@ test-suite agda-mcp-test
     Test.Tool
     Test.Tool.Source
   build-depends:
-      Agda == 2.9.*,
       aeson,
       agda-mcp,
       agda-mcp:interaction,

@@ -2,8 +2,6 @@
 
 module Test.Interaction (tests) where
 
-import Agda.Interaction.Base (UseForce (..))
-import Agda.Interaction.Options (defaultOptions)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.State (evalStateT)
 import Data.Char (isDigit)
@@ -311,7 +309,8 @@ noLoadedFileTests warm =
     "NoLoadedFile"
     [ testCase "a command is refused before anything is loaded" $ do
         response <-
-          newInteractionState defaultOptions
+          newInteractionState []
+            >>= either (assertFailure . Text.unpack) pure
             >>= evalStateT
               (Metas.metas Metas.Request {Metas.requestNormalization = AsIs})
         response @?= Left NoLoadedFile
@@ -327,7 +326,7 @@ noLoadedFileTests warm =
             giveResponse <-
               Give.give
                 Give.Request
-                  { Give.requestForce = WithoutForce
+                  { Give.requestForce = False
                   , Give.requestGoalId = GoalId 0
                   , Give.requestExpression = "zero"
                   }
@@ -375,7 +374,7 @@ metasTests warm =
           void $
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 6
                 , Give.requestExpression = "_"
                 }
@@ -414,8 +413,8 @@ metasTests warm =
                   map
                     (firstLine . nonFatalErrorMessage)
                     (metasReportNonFatalErrors report)
-        withoutForce <- attempt WithoutForce
-        withForce <- attempt WithForce
+        withoutForce <- attempt False
+        withForce <- attempt True
         assertBool
           ("expected a termination issue, got " <> show withoutForce)
           (any ("TerminationIssue" `Text.isInfixOf`) withoutForce)
@@ -931,7 +930,7 @@ giveFamilyTests warm =
           given <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = bogusGoalId
                 , Give.requestExpression = "zero"
                 }
@@ -974,7 +973,7 @@ giveFamilyTests warm =
           given <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "zero"
                 }
@@ -1017,7 +1016,7 @@ giveFamilyTests warm =
           given <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "zero"
                 }
@@ -1060,7 +1059,7 @@ giveFamilyTests warm =
           (hole, _) <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "suc suc"
                 }
@@ -1075,7 +1074,7 @@ giveFamilyTests warm =
           e <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "suc suc"
                 }
@@ -1090,7 +1089,7 @@ giveFamilyTests warm =
           retried <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "zero"
                 }
@@ -1111,7 +1110,7 @@ giveTests warm =
           illTyped <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "suc suc"
                 }
@@ -1126,7 +1125,7 @@ giveTests warm =
           outOfScope <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 1
                 , Give.requestExpression = "nope"
                 }
@@ -1141,7 +1140,7 @@ giveTests warm =
           unparseable <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 2
                 , Give.requestExpression = "zero zero \8594"
                 }
@@ -1161,7 +1160,7 @@ giveTests warm =
           plain <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 3
                 , Give.requestExpression = "zero"
                 }
@@ -1171,7 +1170,7 @@ giveTests warm =
           parenthesized <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 5
                 , Give.requestExpression = "(zero)"
                 }
@@ -1181,7 +1180,7 @@ giveTests warm =
           underscore <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 6
                 , Give.requestExpression = "_"
                 }
@@ -1196,7 +1195,7 @@ giveTests warm =
           giveAction <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 4
                 , Give.requestExpression = "suc zero"
                 }
@@ -1557,7 +1556,7 @@ makeCaseTests warm =
             void $
               give
                 Give.Request
-                  { Give.requestForce = WithoutForce
+                  { Give.requestForce = False
                   , Give.requestGoalId = goalId (goals !! 1)
                   , Give.requestExpression = "zero"
                   }
@@ -1713,7 +1712,7 @@ scenarioTests warm =
           base <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "refl"
                 }
@@ -1723,7 +1722,7 @@ scenarioTests warm =
           inductiveStep <-
             give
               Give.Request
-                { Give.requestForce = WithoutForce
+                { Give.requestForce = False
                 , Give.requestGoalId = GoalId 1
                 , Give.requestExpression = "cong (x ∷_) (++-assoc xs ys zs)"
                 }

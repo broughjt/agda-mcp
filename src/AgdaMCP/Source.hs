@@ -1,12 +1,9 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 module AgdaMCP.Source (
-  Source (..),
   SourceRefusal (..),
-  SourceUnreadable (..),
   SourceUnwritable (..),
   SpliceViolation (..),
-  readSource,
   readChecked,
   writeSource,
   commitEdits,
@@ -16,13 +13,9 @@ module AgdaMCP.Source (
   reindent,
 ) where
 
-import Agda.Utils.Hash (Hash, hashText)
-import Agda.Utils.IO.UTF8 qualified as UTF8
 import Control.Exception (
   Exception,
-  Handler (..),
   IOException,
-  catches,
   displayException,
   throwIO,
   try,
@@ -35,49 +28,25 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
-import Data.Text.Lazy qualified as Text.Lazy
 import System.AtomicWrite.Writer.ByteString.Binary (atomicWriteFile)
 
+import AgdaMCP.Interaction.Source (
+  Source (..),
+  SourceHash,
+  SourceUnreadable (..),
+  readSource,
+ )
 import AgdaMCP.Model (Position (..), Span (..), spanText)
-
-data Source = Source
-  { sourceText :: Text
-  , sourceHash :: Hash
-  }
-  deriving (Eq, Show)
-
-newtype SourceUnreadable = SourceUnreadable {sourceUnreadableMessage :: Text}
-  deriving (Eq, Show)
 
 newtype SourceUnwritable = SourceUnwritable {sourceUnwritableMessage :: Text}
   deriving (Eq, Show)
-
--- | Read source text and compute a hash the same way Agda does.
-readSource :: FilePath -> IO (Either SourceUnreadable Source)
-readSource path =
-  (Right <$> readSourceFile)
-    `catches` [Handler unreadableIO, Handler unreadableDecoding]
- where
-  readSourceFile :: IO Source
-  readSourceFile = do
-    lazy <- UTF8.readTextFile path
-    pure $ Source (Text.Lazy.toStrict lazy) (hashText lazy)
-
-  unreadableIO :: IOException -> IO (Either SourceUnreadable Source)
-  unreadableIO = pure . Left . rendered
-
-  unreadableDecoding :: UTF8.ReadException -> IO (Either SourceUnreadable Source)
-  unreadableDecoding = pure . Left . rendered
-
-  rendered :: (Exception e) => e -> SourceUnreadable
-  rendered = SourceUnreadable . Text.pack . displayException
 
 data SourceRefusal
   = RefusalUnreadable Text
   | RefusalChanged
   deriving (Eq, Show)
 
-readChecked :: FilePath -> Hash -> IO (Either SourceRefusal Text)
+readChecked :: FilePath -> SourceHash -> IO (Either SourceRefusal Text)
 readChecked path expected = do
   found <- readSource path
   pure $ case found of

@@ -22,14 +22,18 @@ import Agda.TypeChecking.Monad.Base (
  )
 import Agda.TypeChecking.Monad.Imports (getVisitedModule)
 import Agda.Utils.FileName (filePath)
-import Agda.Utils.Hash (Hash)
 import Control.Exception (Exception, throwIO)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.State (gets, lift, modify)
 import Data.Text qualified as Text
 
 import AgdaMCP.Interaction.Extract (extractError, extractMetas)
-import AgdaMCP.Interaction.Internal (InteractionM, catchTCErr, runCommandM)
+import AgdaMCP.Interaction.Internal (
+  InteractionM,
+  SourceHash (..),
+  catchTCErr,
+  runCommandM,
+ )
 import AgdaMCP.Model (
   Error,
   MetasReport,
@@ -67,7 +71,7 @@ data Response
 
 data LoadedFile = LoadedFile
   { loadedFilePath :: FilePath
-  , loadedFileSourceHash :: Hash
+  , loadedFileSourceHash :: SourceHash
   }
   deriving (Eq, Show)
 
@@ -128,7 +132,7 @@ extractLoadedFile current =
             prettyShow (currentFileModule current)
 
   loaded :: ModuleInfo -> CommandM LoadedFile
-  loaded = pure . LoadedFile path . iSourceHash . miInterface
+  loaded = pure . LoadedFile path . SourceHash . iSourceHash . miInterface
 
 -- Bug: the module Agda reported as loaded has no visited interface, so the
 -- source hash callers fingerprint edits against cannot be obtained.

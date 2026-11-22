@@ -9,13 +9,12 @@ import System.IO.Temp (withSystemTempDirectory)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 
+import AgdaMCP.Interaction.Source (Source (..), readSource)
 import AgdaMCP.Model (Position (..), Span (..))
 import AgdaMCP.Source (
-  Source (..),
   SpliceViolation (..),
   checkClauseSpan,
   checkHole,
-  readSource,
   reindent,
   spliceEdits,
   writeSource,

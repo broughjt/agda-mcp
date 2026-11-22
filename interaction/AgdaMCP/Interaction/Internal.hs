@@ -1,12 +1,14 @@
 module AgdaMCP.Interaction.Internal (
   InteractionState (..),
   InteractionM,
+  SourceHash (..),
   newInteractionState,
   runCommandM,
   runCommandMWithLoadedFile,
   catchTCErr,
 ) where
 
+import Agda.Compiler.Backend (parseBackendOptions)
 import Agda.Interaction.Base (
   CommandQueue (..),
   CommandState (..),
@@ -15,6 +17,8 @@ import Agda.Interaction.Base (
 import Agda.Interaction.Command (CommandM)
 import Agda.Interaction.Options (
   CommandLineOptions (..),
+  defaultOptions,
+  runOptM,
  )
 import Agda.TypeChecking.Monad (
   PersistentTCState (..),
@@ -26,9 +30,12 @@ import Agda.TypeChecking.Monad (
   setInteractionOutputCallback,
  )
 import Agda.Utils.Atomic (newAtomic, readAtomic)
+import Agda.Utils.Hash (Hash)
 import Control.Concurrent.STM (newTChanIO, newTVarIO)
 import Control.Monad.Error.Class (catchError, throwError)
 import Control.Monad.State (StateT (..), gets)
+import Data.Text (Text)
+import Data.Text qualified as Text
 
 import AgdaMCP.Model (NoLoadedFile (..))
 
@@ -43,8 +50,25 @@ data InteractionState = InteractionState TCState CommandState
 
 type InteractionM = StateT InteractionState IO
 
-newInteractionState :: CommandLineOptions -> IO InteractionState
-newInteractionState options = do
+-- | The hash Agda computes of a source file's text (@iSourceHash@).
+newtype SourceHash = SourceHash Hash
+  deriving (Eq, Show)
+
+{- | Start a session whose every load begins from the given Agda command-line
+arguments. @Left@ is Agda's complaint about arguments it does not accept.
+-}
+newInteractionState :: [Text] -> IO (Either Text InteractionState)
+newInteractionState arguments =
+  -- Parsed the way @cmd_load'@ parses a load's own arguments
+  -- (InteractionTop.hs).
+  case fst $
+    runOptM $
+      parseBackendOptions [] (map Text.unpack arguments) defaultOptions of
+    Left problem -> pure $ Left $ Text.pack problem
+    Right (_, options) -> Right <$> newInteractionStateWith options
+
+newInteractionStateWith :: CommandLineOptions -> IO InteractionState
+newInteractionStateWith options = do
   -- The queue is inert--nothing ever uses it. We just need to pass it because
   -- @CommandState@ has a @commandQueue@ field which needs to be
   -- initialized. Normally, Agda runs in a separate thread and receives commands

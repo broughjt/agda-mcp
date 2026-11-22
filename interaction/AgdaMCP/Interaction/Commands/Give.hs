@@ -25,7 +25,7 @@ import AgdaMCP.Model (
  )
 
 data Request = Request
-  { requestForce :: UseForce
+  { requestForce :: Bool
   , requestGoalId :: GoalId
   , requestExpression :: Text
   }
@@ -39,4 +39,6 @@ giveInternal :: Request -> CommandM Response
 giveInternal (Request force goalId' expression) =
   withResolvedHole GiveUnknownId goalId' $ \goalId range holeSpan ->
     bimap (GiveFailed holeSpan) (holeSpan,)
-      <$> giveGen' force Give goalId range expression
+      <$> giveGen' useForce Give goalId range expression
+ where
+  useForce = if force then WithForce else WithoutForce
