@@ -21,21 +21,28 @@ import Control.Monad.State (lift)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
-import AgdaMCP.Interaction.Extract (classifyInteractionError, extractGoalReport)
+import AgdaMCP.Interaction.Extract (
+  classifyInteractionError,
+  extractGoalReport,
+  toInteractionId,
+  toRewrite,
+ )
 import AgdaMCP.Interaction.Internal (
   InteractionM,
   catchTCErr,
   runCommandMWithLoadedFile,
  )
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
   GoalError (..),
+  GoalId,
   GoalReport,
   NoLoadedFile,
+  Normalization,
  )
 
 data Request = Request
-  { requestNormalization :: Rewrite
-  , requestGoalId :: InteractionId
+  { requestNormalization :: Normalization
+  , requestGoalId :: GoalId
   , requestExpression :: Text
   }
   deriving (Eq, Show)
@@ -47,7 +54,7 @@ goalCheck :: Request -> InteractionM (Either NoLoadedFile Response)
 goalCheck = runCommandMWithLoadedFile . goalCheckInternal
 
 goalCheckInternal :: Request -> CommandM Response
-goalCheckInternal (Request normalization goalId expression) =
+goalCheckInternal (Request normalization' goalId' expression) =
   ( do
       -- @interpret Cmd_goal_type_context_check@ (InteractionTop.hs).
       -- Parses the expression, checks it against the goal type (queried @AsIs@,
@@ -70,6 +77,9 @@ goalCheckInternal (Request normalization goalId expression) =
       pure $ Right (report, have)
   )
     `catchTCErr` (fmap Left . lift . classifyInteractionError GoalUnknownId GoalFailed)
+ where
+  normalization = toRewrite normalization'
+  goalId = toInteractionId goalId'
 
 newtype GoalCheckBug = CannotCheckAgainstNonType InteractionId
   deriving (Show)

@@ -31,24 +31,28 @@ import AgdaMCP.Interaction.Extract (
   extractError,
   rangeSpan,
   toGiveAction,
+  toInteractionId,
  )
 import AgdaMCP.Interaction.Internal (catchTCErr)
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
   Error,
   GiveAction (..),
+  GoalId,
   Span,
  )
 
 withResolvedHole ::
-  (InteractionId -> e) ->
-  InteractionId ->
-  (Range -> Span -> CommandM (Either e a)) ->
+  (GoalId -> e) ->
+  GoalId ->
+  (InteractionId -> Range -> Span -> CommandM (Either e a)) ->
   CommandM (Either e a)
-withResolvedHole unknownId goalId k =
+withResolvedHole unknownId goalId' k =
   resolveHole goalId
     >>= either
       (pure . Left . unknownId)
-      (\range -> extractHoleSpan goalId range >>= k range)
+      (\range -> extractHoleSpan goalId range >>= k goalId range)
+ where
+  goalId = toInteractionId goalId'
 
 {- | Look up the hole an interaction id names, which every command in the give
 family does before running.
@@ -59,11 +63,11 @@ lookupInteractionPoint@, whose one error is @NoSuchInteractionPoint@
 (MetaVars.hs). Any other @TCErr@ means our model of Agda is wrong, so we
 die loudly.
 -}
-resolveHole :: InteractionId -> CommandM (Either InteractionId Range)
+resolveHole :: InteractionId -> CommandM (Either GoalId Range)
 resolveHole goalId =
   (Right <$> lift (getInteractionRange goalId)) `catchTCErr` handler
  where
-  handler :: TCErr -> CommandM (Either InteractionId Range)
+  handler :: TCErr -> CommandM (Either GoalId Range)
   handler e =
     lift (classifyInteractionError Left Right e)
       >>= either

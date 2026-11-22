@@ -30,7 +30,7 @@ import Control.Concurrent.STM (newTChanIO, newTVarIO)
 import Control.Monad.Error.Class (catchError, throwError)
 import Control.Monad.State (StateT (..), gets)
 
-import AgdaMCP.Interaction.Model (NoLoadedFile (..))
+import AgdaMCP.Model (NoLoadedFile (..))
 
 {- | The state which comprises an Agda session (`TCState` and `CommandState`).
 

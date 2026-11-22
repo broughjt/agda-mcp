@@ -10,6 +10,18 @@ author: Jackson Brough
 maintainer: jacksontbrough@gmail.com
 build-type: Simple
 
+library model
+  visibility: private
+  hs-source-dirs: model
+  exposed-modules:
+    AgdaMCP.Model
+  build-depends:
+      base >= 4.18 && < 5,
+      text
+  default-language: GHC2021
+  ghc-options:
+      -Wall
+
 library interaction
   visibility: private
   hs-source-dirs: interaction
@@ -30,9 +42,9 @@ library interaction
     AgdaMCP.Interaction.Extract
     AgdaMCP.Interaction.GiveFamily
     AgdaMCP.Interaction.Internal
-    AgdaMCP.Interaction.Model
   build-depends:
       Agda == 2.9.*,
+      agda-mcp:model,
       base >= 4.18 && < 5,
       mtl,
       stm,
@@ -51,6 +63,7 @@ library
   build-depends:
       Agda == 2.9.*,
       agda-mcp:interaction,
+      agda-mcp:model,
       aeson,
       atomic-write,
       base >= 4.18 && < 5,
@@ -79,6 +92,7 @@ test-suite agda-mcp-test
       aeson,
       agda-mcp,
       agda-mcp:interaction,
+      agda-mcp:model,
       async,
       base >= 4.18 && < 5,
       containers,

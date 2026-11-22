@@ -30,7 +30,7 @@ import Data.Text qualified as Text
 
 import AgdaMCP.Interaction.Extract (extractError, extractMetas)
 import AgdaMCP.Interaction.Internal (InteractionM, catchTCErr, runCommandM)
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
   Error,
   MetasReport,
  )

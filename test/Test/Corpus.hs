@@ -21,9 +21,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import System.FilePath (takeDirectory, (</>))
 
-import AgdaMCP.Interaction (
+import AgdaMCP.Model (
   Error (..),
   Goal (..),
+  GoalId (..),
   GoalShape (..),
   NonFatalError (..),
   Position (..),
@@ -199,7 +200,7 @@ unsolvedConstraints =
 constrainedGoal :: Goal
 constrainedGoal =
   Goal
-    { goalId = 0
+    { goalId = GoalId 0
     , goalSpan = Span (Position 291 12 17) (Position 292 12 18)
     , goalShape = GoalOfType "ℕ"
     }

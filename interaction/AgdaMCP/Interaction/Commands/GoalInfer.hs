@@ -1,15 +1,12 @@
 module AgdaMCP.Interaction.Commands.GoalInfer (
   Request (..),
   Response,
-  Have (..),
   goalInfer,
 ) where
 
-import Agda.Interaction.Base (Rewrite)
 import Agda.Interaction.BasicOps (parseExprIn, typeAndFacesInMeta)
 import Agda.Interaction.Command (CommandM, liftLocalState)
 import Agda.Syntax.Abstract.Pretty (prettyATop)
-import Agda.Syntax.Common (InteractionId)
 import Agda.Syntax.Common.Pretty (pretty, render)
 import Agda.TypeChecking.Monad (withInteractionId)
 import Agda.TypeChecking.Monad.MetaVars (getInteractionRange)
@@ -17,21 +14,29 @@ import Control.Monad.State (lift)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
-import AgdaMCP.Interaction.Extract (classifyInteractionError, extractGoalReport)
+import AgdaMCP.Interaction.Extract (
+  classifyInteractionError,
+  extractGoalReport,
+  toInteractionId,
+  toRewrite,
+ )
 import AgdaMCP.Interaction.Internal (
   InteractionM,
   catchTCErr,
   runCommandMWithLoadedFile,
  )
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
   GoalError (..),
+  GoalId,
   GoalReport,
+  Have (..),
   NoLoadedFile,
+  Normalization,
  )
 
 data Request = Request
-  { requestNormalization :: Rewrite
-  , requestGoalId :: InteractionId
+  { requestNormalization :: Normalization
+  , requestGoalId :: GoalId
   , requestExpression :: Text
   }
   deriving (Eq, Show)
@@ -41,20 +46,11 @@ expression.
 -}
 type Response = Either GoalError (GoalReport, Have)
 
-{- | The "Have:" part of the goal display (EmacsTop.hs), consisting of
-the inferred type of the user's expression and its actual boundary faces.
--}
-data Have = Have
-  { haveType :: Text
-  , haveBoundary :: [Text]
-  }
-  deriving (Eq, Show)
-
 goalInfer :: Request -> InteractionM (Either NoLoadedFile Response)
 goalInfer = runCommandMWithLoadedFile . goalInferInternal
 
 goalInferInternal :: Request -> CommandM Response
-goalInferInternal (Request normalization goalId expression) =
+goalInferInternal (Request normalization' goalId' expression) =
   ( do
       -- @interpret Cmd_goal_type_context_infer@ (InteractionTop.hs),
       -- with the blank-expression fallback to @Cmd_goal_type_context@
@@ -79,3 +75,6 @@ goalInferInternal (Request normalization goalId expression) =
       pure $ Right (report, have)
   )
     `catchTCErr` (fmap Left . lift . classifyInteractionError GoalUnknownId GoalFailed)
+ where
+  normalization = toRewrite normalization'
+  goalId = toInteractionId goalId'

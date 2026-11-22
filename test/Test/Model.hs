@@ -6,7 +6,7 @@ import Data.Text (Text)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 
-import AgdaMCP.Interaction (
+import AgdaMCP.Model (
   Position (..),
   Span (..),
   spanLength,

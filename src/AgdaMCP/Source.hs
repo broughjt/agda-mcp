@@ -16,7 +16,7 @@ module AgdaMCP.Source (
   reindent,
 ) where
 
-import Agda.Utils.Hash (hashText)
+import Agda.Utils.Hash (Hash, hashText)
 import Agda.Utils.IO.UTF8 qualified as UTF8
 import Control.Exception (
   Exception,
@@ -38,7 +38,7 @@ import Data.Text.Encoding qualified as Text.Encoding
 import Data.Text.Lazy qualified as Text.Lazy
 import System.AtomicWrite.Writer.ByteString.Binary (atomicWriteFile)
 
-import AgdaMCP.Interaction (Hash, Position (..), Span (..), spanText)
+import AgdaMCP.Model (Position (..), Span (..), spanText)
 
 data Source = Source
   { sourceText :: Text

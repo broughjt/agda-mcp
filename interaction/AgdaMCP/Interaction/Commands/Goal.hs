@@ -4,26 +4,31 @@ module AgdaMCP.Interaction.Commands.Goal (
   goal,
 ) where
 
-import Agda.Interaction.Base (Rewrite)
 import Agda.Interaction.Command (CommandM, liftLocalState)
-import Agda.Syntax.Common (InteractionId)
 import Control.Monad.State (lift)
 
-import AgdaMCP.Interaction.Extract (classifyInteractionError, extractGoalReport)
+import AgdaMCP.Interaction.Extract (
+  classifyInteractionError,
+  extractGoalReport,
+  toInteractionId,
+  toRewrite,
+ )
 import AgdaMCP.Interaction.Internal (
   InteractionM,
   catchTCErr,
   runCommandMWithLoadedFile,
  )
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
   GoalError (..),
+  GoalId,
   GoalReport (..),
   NoLoadedFile,
+  Normalization,
  )
 
 data Request = Request
-  { requestNormalization :: Rewrite
-  , requestGoalId :: InteractionId
+  { requestNormalization :: Normalization
+  , requestGoalId :: GoalId
   }
   deriving (Eq, Show)
 
@@ -37,5 +42,8 @@ goalInternal (Request normalization goalId) =
   -- @interpret Cmd_goal_type_context@ (InteractionTop.hs) with
   -- @GoalOnly@. Like the context command we run the query under
   -- @liftLocalState@ since a display command should not modify @TCState@.
-  (Right <$> liftLocalState (extractGoalReport normalization goalId))
+  ( Right
+      <$> liftLocalState
+        (extractGoalReport (toRewrite normalization) (toInteractionId goalId))
+  )
     `catchTCErr` (fmap Left . lift . classifyInteractionError GoalUnknownId GoalFailed)

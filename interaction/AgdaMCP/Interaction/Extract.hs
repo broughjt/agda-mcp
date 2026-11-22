@@ -1,4 +1,7 @@
 module AgdaMCP.Interaction.Extract (
+  toInteractionId,
+  fromInteractionId,
+  toRewrite,
   toGiveAction,
   classifyInteractionError,
   extractError,
@@ -11,6 +14,7 @@ module AgdaMCP.Interaction.Extract (
 ) where
 
 import Agda.Interaction.Base (OutputConstraint_boot (..), Rewrite (..))
+import Agda.Interaction.Base qualified as Agda
 import Agda.Interaction.BasicOps (
   getConstraintsMentioning,
   getIPBoundary,
@@ -26,7 +30,7 @@ import Agda.Syntax.Abstract (Expr)
 import Agda.Syntax.Abstract.Pretty (prettyATop)
 import Agda.Syntax.Common (
   Arg (..),
-  InteractionId,
+  InteractionId (..),
   ModalPolarity (..),
   Modality,
   getCohesion,
@@ -89,20 +93,38 @@ import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
   ContextEntry (..),
   Error (..),
   GiveAction (..),
   Goal (..),
+  GoalId (..),
   GoalReport (..),
   GoalShape (..),
   HiddenMetavariable (..),
   MetasReport (..),
   NonFatalError (..),
+  Normalization,
   Position (..),
   Span (..),
   Warning (..),
  )
+import AgdaMCP.Model qualified as Model
+
+-- Identifiers and normalization
+
+toInteractionId :: GoalId -> InteractionId
+toInteractionId (GoalId n) = InteractionId n
+
+fromInteractionId :: InteractionId -> GoalId
+fromInteractionId (InteractionId n) = GoalId n
+
+toRewrite :: Normalization -> Rewrite
+toRewrite Model.AsIs = Agda.AsIs
+toRewrite Model.Instantiated = Agda.Instantiated
+toRewrite Model.HeadNormal = Agda.HeadNormal
+toRewrite Model.Simplified = Agda.Simplified
+toRewrite Model.Normalized = Agda.Normalised
 
 -- Give
 
@@ -133,11 +155,11 @@ extractError e =
       >>= traverse extractWarning
 
 classifyInteractionError ::
-  (InteractionId -> e) -> (Error -> e) -> TCErr -> TCM e
+  (GoalId -> e) -> (Error -> e) -> TCErr -> TCM e
 classifyInteractionError unknownId failed e = case e of
   TypeError {tcErrClosErr = closure}
     | InteractionError (NoSuchInteractionPoint badId) <- clValue closure ->
-        pure (unknownId badId)
+        pure (unknownId $ fromInteractionId badId)
   _ -> failed <$> extractError e
 
 extractWarning :: TCWarning -> TCM Warning
@@ -351,7 +373,7 @@ extractGoal constraint = do
   goalSpan <-
     getInteractionRange goalId
       >>= maybe (throwInteractionPointNoRange goalId) pure . rangeSpan
-  pure $ Goal goalId goalSpan goalShape
+  pure $ Goal (fromInteractionId goalId) goalSpan goalShape
  where
   throwInteractionPointNoRange :: InteractionId -> TCM a
   throwInteractionPointNoRange pointId = do

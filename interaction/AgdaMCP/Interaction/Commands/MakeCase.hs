@@ -3,7 +3,6 @@ module AgdaMCP.Interaction.Commands.MakeCase (
   Split (..),
   Response,
   MakeCaseReport (..),
-  MakeCaseVariant (..),
   toMakeCaseVariant,
   MakeCaseError (..),
   makeCase,
@@ -46,20 +45,26 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
-import AgdaMCP.Interaction.Extract (classifyInteractionError, rangeSpan)
+import AgdaMCP.Interaction.Extract (
+  classifyInteractionError,
+  rangeSpan,
+  toInteractionId,
+ )
 import AgdaMCP.Interaction.Internal (
   InteractionM,
   catchTCErr,
   runCommandMWithLoadedFile,
  )
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
   Error,
+  GoalId,
+  MakeCaseVariant (..),
   NoLoadedFile,
   Span,
  )
 
 data Request = Request
-  { requestGoalId :: InteractionId
+  { requestGoalId :: GoalId
   , requestSplit :: Split
   }
   deriving (Eq, Show)
@@ -184,25 +189,13 @@ data MakeCaseReport = MakeCaseReport
   }
   deriving (Eq, Show)
 
-{- | Mirrors Agda's @MakeCaseVariant@. We reproduce this because Agda's has no
-`Eq`/`Show` instances (same with @GiveAction@).
--}
-data MakeCaseVariant
-  = -- | An ordinary function definition, whose clauses are written one per line.
-    MakeCaseFunction
-  | {- | A pattern-matching lambda, whose clauses are written inside @λ { ... }@
-    separated by @;@.
-    -}
-    MakeCaseExtendedLambda
-  deriving (Eq, Show)
-
 -- | Exactly the same as @makeCaseVariant@ (InteractionTop.hs).
 toMakeCaseVariant :: CaseContext -> MakeCaseVariant
 toMakeCaseVariant Nothing = MakeCaseFunction
 toMakeCaseVariant Just {} = MakeCaseExtendedLambda
 
 data MakeCaseError
-  = MakeCaseUnknownId InteractionId
+  = MakeCaseUnknownId GoalId
   | MakeCaseFailed Error
   deriving (Eq, Show)
 
@@ -210,7 +203,7 @@ makeCase :: Request -> InteractionM (Either NoLoadedFile Response)
 makeCase = runCommandMWithLoadedFile . makeCaseInternal
 
 makeCaseInternal :: Request -> CommandM Response
-makeCaseInternal (Request goalId split) =
+makeCaseInternal (Request goalId' split) =
   ( do
       -- Copied from @interpret (Cmd_make_case ii rng s)@
       -- (InteractionTop.hs) with the @putResponse@ replaced by a
@@ -243,6 +236,8 @@ makeCaseInternal (Request goalId split) =
               }
   )
     `catchTCErr` (fmap Left . lift . classifyInteractionError MakeCaseUnknownId MakeCaseFailed)
+ where
+  goalId = toInteractionId goalId'
 
 -- Re-encode the split as the string Agda parses with `words`.
 splitInput :: Split -> String

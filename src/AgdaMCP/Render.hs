@@ -19,15 +19,15 @@ module AgdaMCP.Render (
   indent,
 ) where
 
-import Agda.Syntax.Common (InteractionId (..))
 import Control.Monad (guard)
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
-import AgdaMCP.Interaction (
+import AgdaMCP.Model (
   ContextEntry (..),
   Error (..),
+  GoalId (..),
   GoalShape (..),
   Position (..),
   Span (..),
@@ -93,10 +93,10 @@ renderWarning (Warning (_, message)) =
   -- embeds its own location, so printing both would print it twice.
   indent message
 
-renderGoalId :: InteractionId -> Text
-renderGoalId goalId = "?" <> Text.pack (show $ interactionId goalId)
+renderGoalId :: GoalId -> Text
+renderGoalId (GoalId n) = "?" <> Text.pack (show n)
 
-renderUnknownGoal :: InteractionId -> Text
+renderUnknownGoal :: GoalId -> Text
 renderUnknownGoal unknownId =
   "No goal "
     <> renderGoalId unknownId

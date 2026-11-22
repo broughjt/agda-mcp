@@ -2,7 +2,6 @@ module AgdaMCP.Interaction (
   InteractionState,
   InteractionM,
   newInteractionState,
-  module AgdaMCP.Interaction.Model,
 ) where
 
 import AgdaMCP.Interaction.Internal (
@@ -10,4 +9,3 @@ import AgdaMCP.Interaction.Internal (
   InteractionState,
   newInteractionState,
  )
-import AgdaMCP.Interaction.Model

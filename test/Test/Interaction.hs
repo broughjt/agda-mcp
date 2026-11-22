@@ -2,13 +2,8 @@
 
 module Test.Interaction (tests) where
 
-import Agda.Interaction.Base (
-  Rewrite (..),
-  UseForce (..),
- )
+import Agda.Interaction.Base (UseForce (..))
 import Agda.Interaction.Options (defaultOptions)
-import Agda.Syntax.Common (InteractionId)
-import AgdaMCP.Interaction (InteractionState)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.State (evalStateT)
 import Data.Char (isDigit)
@@ -30,32 +25,15 @@ import Test.Tasty.HUnit (
  )
 
 import AgdaMCP.Interaction (
-  ContextEntry (..),
-  Error (..),
-  GiveAction (..),
-  GiveError (..),
-  Goal (..),
-  GoalError (..),
-  GoalReport (..),
-  GoalShape (..),
-  HiddenMetavariable (..),
   InteractionM,
-  IntroError (..),
-  MetasReport (..),
-  NoLoadedFile (..),
-  NonFatalError (..),
-  Position (..),
-  Span (..),
-  Warning (..),
+  InteractionState,
   newInteractionState,
-  spanText,
  )
 import AgdaMCP.Interaction.Commands.Context qualified as Context
 import AgdaMCP.Interaction.Commands.ElaborateGive qualified as ElaborateGive
 import AgdaMCP.Interaction.Commands.Give qualified as Give
 import AgdaMCP.Interaction.Commands.Goal qualified as Goal
 import AgdaMCP.Interaction.Commands.GoalCheck qualified as GoalCheck
-import AgdaMCP.Interaction.Commands.GoalInfer (Have (..))
 import AgdaMCP.Interaction.Commands.GoalInfer qualified as GoalInfer
 import AgdaMCP.Interaction.Commands.Intro qualified as Intro
 import AgdaMCP.Interaction.Commands.Load (LoadedFile (..), load)
@@ -63,11 +41,33 @@ import AgdaMCP.Interaction.Commands.Load qualified as Load
 import AgdaMCP.Interaction.Commands.MakeCase (
   MakeCaseError (..),
   MakeCaseReport (..),
-  MakeCaseVariant (..),
  )
 import AgdaMCP.Interaction.Commands.MakeCase qualified as MakeCase
 import AgdaMCP.Interaction.Commands.Metas qualified as Metas
 import AgdaMCP.Interaction.Commands.Refine qualified as Refine
+import AgdaMCP.Model (
+  ContextEntry (..),
+  Error (..),
+  GiveAction (..),
+  GiveError (..),
+  Goal (..),
+  GoalError (..),
+  GoalId (..),
+  GoalReport (..),
+  GoalShape (..),
+  Have (..),
+  HiddenMetavariable (..),
+  IntroError (..),
+  MakeCaseVariant (..),
+  MetasReport (..),
+  NoLoadedFile (..),
+  NonFatalError (..),
+  Normalization (..),
+  Position (..),
+  Span (..),
+  Warning (..),
+  spanText,
+ )
 import Test.Corpus qualified as Corpus
 import Test.Harness (
   withFixtureDirectory,
@@ -108,7 +108,7 @@ loadTests warm =
             load Load.Request {Load.requestPath = path, Load.requestArguments = []}
         report <- expectLoadOk "load" response
         map (\g -> (goalId g, goalShape g)) (metasReportGoals report)
-          @?= [(0, GoalOfType "ℕ")]
+          @?= [(GoalId 0, GoalOfType "ℕ")]
         metasReportHiddenMetavariables report @?= []
         metasReportWarnings report @?= []
         metasReportNonFatalErrors report @?= []
@@ -117,7 +117,7 @@ loadTests warm =
           withFixtureSession warm "test/fixtures/GroupProperties.agda" $ \path ->
             load Load.Request {Load.requestPath = path, Load.requestArguments = []}
         report <- expectLoadOk "load" response
-        map goalId (metasReportGoals report) @?= [0, 1, 2]
+        map goalId (metasReportGoals report) @?= map GoalId [0, 1, 2]
         map goalShape (metasReportGoals report)
           @?= [ GoalOfType "x ≈ y → u ≈ v → x // u ≈ y // v"
               , GoalOfType "(setoid Relation.Binary.Bundles.Setoid.≈ (y ∙ ε)) y"
@@ -242,7 +242,7 @@ loadTests warm =
         goals <- metasReportGoals <$> expectLoadOk "load" response
         map (spanCoordinates . goalSpan) goals
           @?= [((6, 11), (6, 15)), ((9, 11), (9, 15))]
-        map goalId goals @?= [1, 0]
+        map goalId goals @?= map GoalId [1, 0]
     , -- `extractVisibleMetavariable` renders with `prettyATop` rather than
       -- the JSON frontend's `prettyTCM`, which would parenthesize a
       -- function type sitting in an argument position.
@@ -328,7 +328,7 @@ noLoadedFileTests warm =
               Give.give
                 Give.Request
                   { Give.requestForce = WithoutForce
-                  , Give.requestGoalId = 0
+                  , Give.requestGoalId = GoalId 0
                   , Give.requestExpression = "zero"
                   }
             pure (metasResponse, giveResponse)
@@ -358,7 +358,7 @@ metasTests warm =
                         (metasReportHiddenMetavariables report)
                     )
               )
-              [AsIs, Instantiated, HeadNormal, Simplified, Normalised]
+              [AsIs, Instantiated, HeadNormal, Simplified, Normalized]
           liftIO $
             shapes
               @?= [ ([GoalOfType "Twice 2"], [GoalOfType "Twice 2"])
@@ -376,7 +376,7 @@ metasTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 6
+                , Give.requestGoalId = GoalId 6
                 , Give.requestExpression = "_"
                 }
               >>= liftIO . expectGiveOk "an underscore"
@@ -385,7 +385,7 @@ metasTests warm =
             metas Metas.Request {Metas.requestNormalization = AsIs}
               >>= liftIO . expectMetasOk "after the give"
           liftIO $ do
-            map goalId (metasReportGoals report) @?= [0, 1, 2, 3, 4, 5]
+            map goalId (metasReportGoals report) @?= map GoalId [0, 1, 2, 3, 4, 5]
             map hiddenMetavariableShape (metasReportHiddenMetavariables report)
               @?= [GoalOfType "ℕ"]
 
@@ -403,7 +403,7 @@ metasTests warm =
                   give
                     Give.Request
                       { Give.requestForce = force
-                      , Give.requestGoalId = 0
+                      , Give.requestGoalId = GoalId 0
                       , Give.requestExpression = "loop n"
                       }
                     >>= liftIO . expectGiveOk "a non-terminating expression"
@@ -439,7 +439,7 @@ contextTests warm =
             context
               Context.Request
                 { Context.requestNormalization = AsIs
-                , Context.requestGoalId = 0
+                , Context.requestGoalId = GoalId 0
                 }
               >>= liftIO . expectContextOk "a clause mixing binders and a let"
           liftIO $
@@ -469,7 +469,7 @@ contextTests warm =
             context
               Context.Request
                 { Context.requestNormalization = AsIs
-                , Context.requestGoalId = 1
+                , Context.requestGoalId = GoalId 1
                 }
               >>= liftIO . expectContextOk "a clause whose binder is shadowed"
           liftIO $
@@ -495,7 +495,7 @@ contextTests warm =
             context
               Context.Request
                 { Context.requestNormalization = AsIs
-                , Context.requestGoalId = 3
+                , Context.requestGoalId = GoalId 3
                 }
               >>= liftIO . expectContextOk "a clause with an anonymous binder"
           liftIO $
@@ -521,7 +521,7 @@ contextTests warm =
             context
               Context.Request
                 { Context.requestNormalization = AsIs
-                , Context.requestGoalId = 4
+                , Context.requestGoalId = GoalId 4
                 }
               >>= liftIO . expectContextOk "a clause with two anonymous binders"
           liftIO $
@@ -549,13 +549,13 @@ contextTests warm =
                   context
                     Context.Request
                       { Context.requestNormalization = normalization
-                      , Context.requestGoalId = 2
+                      , Context.requestGoalId = GoalId 2
                       }
                     >>= liftIO
                       . fmap (map contextEntryType)
                       . expectContextOk (show normalization)
               )
-              [AsIs, Instantiated, HeadNormal, Simplified, Normalised]
+              [AsIs, Instantiated, HeadNormal, Simplified, Normalized]
           -- The same table the goal types produce: `simplify` collapses onto
           -- `AsIs` even where `HeadNormal` reduces.
           liftIO $
@@ -593,18 +593,18 @@ contextTests warm =
                     }
                   >>= liftIO . fmap (map attributes) . expectContextOk label
 
-          instanceArgument <- entriesFor "an instance argument" 0
+          instanceArgument <- entriesFor "an instance argument" (GoalId 0)
           liftIO $
             instanceArgument
               @?= [ ("eq", (True, False, Nothing, Nothing, Nothing))
                   , ("n", (False, False, Nothing, Nothing, Nothing))
                   ]
 
-          erasedArgument <- entriesFor "an erased argument" 1
+          erasedArgument <- entriesFor "an erased argument" (GoalId 1)
           liftIO $
             erasedArgument @?= [("n", (False, True, Nothing, Nothing, Nothing))]
 
-          irrelevantArgument <- entriesFor "an irrelevant argument" 2
+          irrelevantArgument <- entriesFor "an irrelevant argument" (GoalId 2)
           liftIO $
             irrelevantArgument
               @?= [("n", (False, False, Just "irrelevant", Nothing, Nothing))]
@@ -639,13 +639,13 @@ goalTests warm =
                   goal
                     Goal.Request
                       { Goal.requestNormalization = normalization
-                      , Goal.requestGoalId = 0
+                      , Goal.requestGoalId = GoalId 0
                       }
                     >>= liftIO
                       . fmap goalReportShape
                       . expectGoalOk (show normalization)
               )
-              [AsIs, Instantiated, HeadNormal, Simplified, Normalised]
+              [AsIs, Instantiated, HeadNormal, Simplified, Normalized]
           -- `typeOfMeta` composed with `prettyATop`, which is a different path
           -- from the metas report's, arrives at the same table.
           liftIO $
@@ -666,14 +666,14 @@ goalTests warm =
             goal
               Goal.Request
                 { Goal.requestNormalization = AsIs
-                , Goal.requestGoalId = 0
+                , Goal.requestGoalId = GoalId 0
                 }
               >>= liftIO . expectGoalOk "the goal report"
           entries <-
             context
               Context.Request
                 { Context.requestNormalization = AsIs
-                , Context.requestGoalId = 0
+                , Context.requestGoalId = GoalId 0
                 }
           liftIO $ do
             assertEqual
@@ -698,7 +698,7 @@ goalTests warm =
             goal
               Goal.Request
                 { Goal.requestNormalization = AsIs
-                , Goal.requestGoalId = 0
+                , Goal.requestGoalId = GoalId 0
                 }
               >>= liftIO . expectGoalOk "the constrained goal"
           liftIO $ do
@@ -722,7 +722,7 @@ goalTests warm =
           let request =
                 Goal.Request
                   { Goal.requestNormalization = AsIs
-                  , Goal.requestGoalId = 0
+                  , Goal.requestGoalId = GoalId 0
                   }
           before <- goal request
           liftIO $ removeFile path
@@ -759,7 +759,7 @@ inferCheckTests warm =
             goalInfer
               GoalInfer.Request
                 { GoalInfer.requestNormalization = AsIs
-                , GoalInfer.requestGoalId = 0
+                , GoalInfer.requestGoalId = GoalId 0
                 , GoalInfer.requestExpression = "suc zero"
                 }
               >>= liftIO . expectInferOk "infer"
@@ -771,7 +771,7 @@ inferCheckTests warm =
             goalCheck
               GoalCheck.Request
                 { GoalCheck.requestNormalization = AsIs
-                , GoalCheck.requestGoalId = 0
+                , GoalCheck.requestGoalId = GoalId 0
                 , GoalCheck.requestExpression = "suc zero"
                 }
               >>= liftIO . expectCheckOk "check"
@@ -788,7 +788,7 @@ inferCheckTests warm =
             goalInfer
               GoalInfer.Request
                 { GoalInfer.requestNormalization = AsIs
-                , GoalInfer.requestGoalId = 0
+                , GoalInfer.requestGoalId = GoalId 0
                 , GoalInfer.requestExpression = "tt"
                 }
               >>= liftIO . expectInferOk "infer"
@@ -798,7 +798,7 @@ inferCheckTests warm =
             goalCheck
               GoalCheck.Request
                 { GoalCheck.requestNormalization = AsIs
-                , GoalCheck.requestGoalId = 0
+                , GoalCheck.requestGoalId = GoalId 0
                 , GoalCheck.requestExpression = "tt"
                 }
               >>= liftIO . expectGoalFailure "check"
@@ -816,7 +816,7 @@ inferCheckTests warm =
             goalInfer
               GoalInfer.Request
                 { GoalInfer.requestNormalization = AsIs
-                , GoalInfer.requestGoalId = 0
+                , GoalInfer.requestGoalId = GoalId 0
                 , GoalInfer.requestExpression = "λ x → x"
                 }
               >>= liftIO . expectInferOk "infer"
@@ -832,7 +832,7 @@ inferCheckTests warm =
             goalInfer
               GoalInfer.Request
                 { GoalInfer.requestNormalization = AsIs
-                , GoalInfer.requestGoalId = 0
+                , GoalInfer.requestGoalId = GoalId 0
                 , GoalInfer.requestExpression = "nope"
                 }
               >>= liftIO . expectGoalFailure "infer"
@@ -840,7 +840,7 @@ inferCheckTests warm =
             goalCheck
               GoalCheck.Request
                 { GoalCheck.requestNormalization = AsIs
-                , GoalCheck.requestGoalId = 0
+                , GoalCheck.requestGoalId = GoalId 0
                 , GoalCheck.requestExpression = "nope"
                 }
               >>= liftIO . expectGoalFailure "check"
@@ -887,14 +887,14 @@ inferCheckTests warm =
                   goalInfer
                     GoalInfer.Request
                       { GoalInfer.requestNormalization = normalization
-                      , GoalInfer.requestGoalId = 0
+                      , GoalInfer.requestGoalId = GoalId 0
                       , GoalInfer.requestExpression = "twiceTwo"
                       }
                     >>= liftIO
                       . fmap (haveType . snd)
                       . expectInferOk (show normalization)
               )
-              [AsIs, Instantiated, HeadNormal, Simplified, Normalised]
+              [AsIs, Instantiated, HeadNormal, Simplified, Normalized]
           liftIO $
             types @?= ["Twice 2", "Twice 2", "P (2 + 2)", "Twice 2", "P 4"]
     , testCase "the elaborated term is rendered at the requested normalization" $
@@ -909,12 +909,12 @@ inferCheckTests warm =
                   goalCheck
                     GoalCheck.Request
                       { GoalCheck.requestNormalization = normalization
-                      , GoalCheck.requestGoalId = 0
+                      , GoalCheck.requestGoalId = GoalId 0
                       , GoalCheck.requestExpression = "twice 2"
                       }
                     >>= liftIO . fmap snd . expectCheckOk (show normalization)
               )
-              [AsIs, Instantiated, HeadNormal, Simplified, Normalised]
+              [AsIs, Instantiated, HeadNormal, Simplified, Normalized]
           liftIO $ terms @?= ["twice 2", "twice 2", "4", "twice 2", "4"]
     ]
 
@@ -959,7 +959,7 @@ giveFamilyTests warm =
           elaborated <-
             elaborateGive
               ElaborateGive.Request
-                { ElaborateGive.requestNormalization = Normalised
+                { ElaborateGive.requestNormalization = Normalized
                 , ElaborateGive.requestGoalId = bogusGoalId
                 , ElaborateGive.requestExpression = "zero"
                 }
@@ -975,7 +975,7 @@ giveFamilyTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 0
+                , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "zero"
                 }
               >>= liftIO . expectGiveOk "give keeps the user's own text"
@@ -984,7 +984,7 @@ giveFamilyTests warm =
           refined <-
             refine
               Refine.Request
-                { Refine.requestGoalId = 1
+                { Refine.requestGoalId = GoalId 1
                 , Refine.requestExpression = "suc"
                 }
               >>= liftIO . expectGiveOk "refine leaves a hole"
@@ -994,7 +994,7 @@ giveFamilyTests warm =
             intro
               Intro.Request
                 { Intro.requestPatternLambda = False
-                , Intro.requestGoalId = 2
+                , Intro.requestGoalId = GoalId 2
                 }
               >>= liftIO . expectIntroOk "intro picks the sole constructor"
           liftIO $ introduced @?= "tt"
@@ -1002,8 +1002,8 @@ giveFamilyTests warm =
           elaborated <-
             elaborateGive
               ElaborateGive.Request
-                { ElaborateGive.requestNormalization = Normalised
-                , ElaborateGive.requestGoalId = 3
+                { ElaborateGive.requestNormalization = Normalized
+                , ElaborateGive.requestGoalId = GoalId 3
                 , ElaborateGive.requestExpression = "1 + 1"
                 }
               >>= liftIO . expectElaborated "elaborateGive normalizes"
@@ -1018,39 +1018,39 @@ giveFamilyTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 0
+                , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "zero"
                 }
               >>= liftIO . expectGiveHole "give"
-          liftIO $ (given @?=) =<< goalSpanOf "the given goal" 0 report
+          liftIO $ (given @?=) =<< goalSpanOf "the given goal" (GoalId 0) report
 
           refined <-
             refine
               Refine.Request
-                { Refine.requestGoalId = 1
+                { Refine.requestGoalId = GoalId 1
                 , Refine.requestExpression = "suc"
                 }
               >>= liftIO . expectGiveHole "refine"
-          liftIO $ (refined @?=) =<< goalSpanOf "the refined goal" 1 report
+          liftIO $ (refined @?=) =<< goalSpanOf "the refined goal" (GoalId 1) report
 
           introduced <-
             intro
               Intro.Request
                 { Intro.requestPatternLambda = False
-                , Intro.requestGoalId = 2
+                , Intro.requestGoalId = GoalId 2
                 }
               >>= liftIO . expectIntroHole "intro"
-          liftIO $ (introduced @?=) =<< goalSpanOf "the introduced goal" 2 report
+          liftIO $ (introduced @?=) =<< goalSpanOf "the introduced goal" (GoalId 2) report
 
           elaborated <-
             elaborateGive
               ElaborateGive.Request
-                { ElaborateGive.requestNormalization = Normalised
-                , ElaborateGive.requestGoalId = 3
+                { ElaborateGive.requestNormalization = Normalized
+                , ElaborateGive.requestGoalId = GoalId 3
                 , ElaborateGive.requestExpression = "1 + 1"
                 }
               >>= liftIO . expectGiveHole "elaborateGive"
-          liftIO $ (elaborated @?=) =<< goalSpanOf "the elaborated goal" 3 report
+          liftIO $ (elaborated @?=) =<< goalSpanOf "the elaborated goal" (GoalId 3) report
     , testCase "a rejected give reports the hole it was refused at" $
         withFixtureSession warm "test/fixtures/GiveFamily.agda" $ \path -> do
           report <-
@@ -1061,11 +1061,11 @@ giveFamilyTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 0
+                , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "suc suc"
                 }
               >>= liftIO . expectGiveRefusal "ill-typed give"
-          liftIO $ (hole @?=) =<< goalSpanOf "the refused goal" 0 report
+          liftIO $ (hole @?=) =<< goalSpanOf "the refused goal" (GoalId 0) report
     , testCase "a failed give family command leaves its goal usable" $
         withFixtureSession warm "test/fixtures/GiveFamily.agda" $ \path -> do
           void $
@@ -1076,7 +1076,7 @@ giveFamilyTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 0
+                , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "suc suc"
                 }
               >>= liftIO . expectGiveFailure "ill-typed give"
@@ -1091,7 +1091,7 @@ giveFamilyTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 0
+                , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "zero"
                 }
               >>= liftIO . expectGiveOk "the same goal accepts a later give"
@@ -1112,7 +1112,7 @@ giveTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 0
+                , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "suc suc"
                 }
               >>= liftIO . expectGiveFailure "ill-typed"
@@ -1127,7 +1127,7 @@ giveTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 1
+                , Give.requestGoalId = GoalId 1
                 , Give.requestExpression = "nope"
                 }
               >>= liftIO . expectGiveFailure "out of scope"
@@ -1142,7 +1142,7 @@ giveTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 2
+                , Give.requestGoalId = GoalId 2
                 , Give.requestExpression = "zero zero \8594"
                 }
               >>= liftIO . expectGiveFailure "unparseable"
@@ -1162,7 +1162,7 @@ giveTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 3
+                , Give.requestGoalId = GoalId 3
                 , Give.requestExpression = "zero"
                 }
               >>= liftIO . expectGiveOk "a plain expression"
@@ -1172,7 +1172,7 @@ giveTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 5
+                , Give.requestGoalId = GoalId 5
                 , Give.requestExpression = "(zero)"
                 }
               >>= liftIO . expectGiveOk "redundant parentheses"
@@ -1182,7 +1182,7 @@ giveTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 6
+                , Give.requestGoalId = GoalId 6
                 , Give.requestExpression = "_"
                 }
               >>= liftIO . expectGiveOk "an underscore"
@@ -1197,7 +1197,7 @@ giveTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 4
+                , Give.requestGoalId = GoalId 4
                 , Give.requestExpression = "suc zero"
                 }
               >>= liftIO . expectGiveOk "an application in argument position"
@@ -1220,7 +1220,7 @@ refineTests warm =
           solving <-
             refine
               Refine.Request
-                { Refine.requestGoalId = 0
+                { Refine.requestGoalId = GoalId 0
                 , Refine.requestExpression = "zero"
                 }
               >>= liftIO . expectGiveOk "an expression that needs no arguments"
@@ -1229,7 +1229,7 @@ refineTests warm =
           twoHoles <-
             refine
               Refine.Request
-                { Refine.requestGoalId = 1
+                { Refine.requestGoalId = GoalId 1
                 , Refine.requestExpression = "_+_"
                 }
               >>= liftIO . expectGiveOk "an expression missing two arguments"
@@ -1245,7 +1245,7 @@ refineTests warm =
           unrefinable <-
             refine
               Refine.Request
-                { Refine.requestGoalId = 2
+                { Refine.requestGoalId = GoalId 2
                 , Refine.requestExpression = "tt"
                 }
               >>= liftIO . expectGiveFailure "an expression of the wrong type"
@@ -1271,10 +1271,10 @@ introTests warm =
             intro
               Intro.Request
                 { Intro.requestPatternLambda = False
-                , Intro.requestGoalId = 1
+                , Intro.requestGoalId = GoalId 1
                 }
               >>= liftIO . expectIntroError "a postulated type"
-          hole <- liftIO $ goalSpanOf "the postulated goal" 1 report
+          hole <- liftIO $ goalSpanOf "the postulated goal" (GoalId 1) report
           liftIO $ introduced @?= IntroNotFound hole
     , testCase "intro reports every candidate when the choice is ambiguous" $
         withFixtureSession warm "test/fixtures/IntroCandidates.agda" $ \path -> do
@@ -1286,10 +1286,10 @@ introTests warm =
             intro
               Intro.Request
                 { Intro.requestPatternLambda = False
-                , Intro.requestGoalId = 2
+                , Intro.requestGoalId = GoalId 2
                 }
               >>= liftIO . expectIntroError "a type with two constructors"
-          hole <- liftIO $ goalSpanOf "the ambiguous goal" 2 report
+          hole <- liftIO $ goalSpanOf "the ambiguous goal" (GoalId 2) report
           liftIO $ introduced @?= IntroAmbiguous hole ["false", "true"]
     , testCase "intro writes a function goal as a lambda" $
         withFixtureSession warm "test/fixtures/IntroCandidates.agda" $ \path -> do
@@ -1301,7 +1301,7 @@ introTests warm =
             intro
               Intro.Request
                 { Intro.requestPatternLambda = False
-                , Intro.requestGoalId = 3
+                , Intro.requestGoalId = GoalId 3
                 }
               >>= liftIO . expectIntroOk "a function goal"
           liftIO $ lambda @?= "λ x → ?"
@@ -1310,7 +1310,7 @@ introTests warm =
             intro
               Intro.Request
                 { Intro.requestPatternLambda = True
-                , Intro.requestGoalId = 4
+                , Intro.requestGoalId = GoalId 4
                 }
               >>= liftIO . expectIntroOk "a function goal, as a pattern lambda"
           liftIO $ patternLambda @?= "λ { x → ? }"
@@ -1329,7 +1329,7 @@ introTests warm =
             intro
               Intro.Request
                 { Intro.requestPatternLambda = False
-                , Intro.requestGoalId = 0
+                , Intro.requestGoalId = GoalId 0
                 }
               >>= liftIO . expectIntroFailure "an unimported constructor"
           liftIO $
@@ -1363,7 +1363,7 @@ elaborateGiveTests warm =
                       }
                     >>= liftIO . expectElaborated (show normalization)
               )
-              (zip [0 ..] [AsIs, Instantiated, HeadNormal, Simplified, Normalised])
+              (zip (map GoalId [0 ..]) [AsIs, Instantiated, HeadNormal, Simplified, Normalized])
           liftIO $
             giveActions
               @?= [ "twice 2"
@@ -1599,7 +1599,7 @@ scenarioTests warm =
             context
               Context.Request
                 { Context.requestNormalization = AsIs
-                , Context.requestGoalId = 1
+                , Context.requestGoalId = GoalId 1
                 }
           liftIO $
             assertEqual
@@ -1614,7 +1614,7 @@ scenarioTests warm =
             goal
               Goal.Request
                 { Goal.requestNormalization = AsIs
-                , Goal.requestGoalId = 0
+                , Goal.requestGoalId = GoalId 0
                 }
           liftIO $
             assertEqual
@@ -1631,7 +1631,7 @@ scenarioTests warm =
             intro
               Intro.Request
                 { Intro.requestPatternLambda = False
-                , Intro.requestGoalId = 0
+                , Intro.requestGoalId = GoalId 0
                 }
               >>= liftIO . expectIntroOk "intro closes the base case"
           liftIO $ introduced @?= "refl"
@@ -1639,7 +1639,7 @@ scenarioTests warm =
           refined <-
             refine
               Refine.Request
-                { Refine.requestGoalId = 1
+                { Refine.requestGoalId = GoalId 1
                 , Refine.requestExpression = "cong suc"
                 }
               >>= liftIO . expectGiveOk "refine leaves a hole for the recursive call"
@@ -1651,7 +1651,7 @@ scenarioTests warm =
             goal
               Goal.Request
                 { Goal.requestNormalization = AsIs
-                , Goal.requestGoalId = 2
+                , Goal.requestGoalId = GoalId 2
                 }
           liftIO $
             assertEqual
@@ -1691,7 +1691,7 @@ scenarioTests warm =
             goal
               Goal.Request
                 { Goal.requestNormalization = AsIs
-                , Goal.requestGoalId = 1
+                , Goal.requestGoalId = GoalId 1
                 }
           liftIO $
             assertEqual
@@ -1714,7 +1714,7 @@ scenarioTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 0
+                , Give.requestGoalId = GoalId 0
                 , Give.requestExpression = "refl"
                 }
               >>= liftIO . expectGiveOk "the standard library's base case"
@@ -1724,7 +1724,7 @@ scenarioTests warm =
             give
               Give.Request
                 { Give.requestForce = WithoutForce
-                , Give.requestGoalId = 1
+                , Give.requestGoalId = GoalId 1
                 , Give.requestExpression = "cong (x ∷_) (++-assoc xs ys zs)"
                 }
               >>= liftIO . expectGiveOk "the standard library's inductive step"
@@ -1744,8 +1744,8 @@ scenarioTests warm =
           elaborated <-
             elaborateGive
               ElaborateGive.Request
-                { ElaborateGive.requestNormalization = Normalised
-                , ElaborateGive.requestGoalId = 1
+                { ElaborateGive.requestNormalization = Normalized
+                , ElaborateGive.requestGoalId = GoalId 1
                 , ElaborateGive.requestExpression = body
                 }
               >>= liftIO . expectElaborated "the standard library's inductive step"
@@ -1915,7 +1915,7 @@ expectMakeCaseFailure label response = do
     other ->
       assertFailure $ label <> ": expected MakeCaseFailed, got " <> show other
 
-goalSpanOf :: String -> InteractionId -> MetasReport -> IO Span
+goalSpanOf :: String -> GoalId -> MetasReport -> IO Span
 goalSpanOf label wanted report =
   case filter ((== wanted) . goalId) (metasReportGoals report) of
     [only] -> pure $ goalSpan only
@@ -1979,5 +1979,5 @@ withMakeCaseFixture warm k =
     source <- liftIO $ Text.IO.readFile path
     k source (metasReportGoals report)
 
-bogusGoalId :: InteractionId
-bogusGoalId = 99
+bogusGoalId :: GoalId
+bogusGoalId = GoalId 99

@@ -4,26 +4,31 @@ module AgdaMCP.Interaction.Commands.Context (
   context,
 ) where
 
-import Agda.Interaction.Base (Rewrite)
 import Agda.Interaction.Command (CommandM, liftLocalState)
-import Agda.Syntax.Common (InteractionId)
 import Control.Monad.State (lift)
 
-import AgdaMCP.Interaction.Extract (classifyInteractionError, extractContext)
+import AgdaMCP.Interaction.Extract (
+  classifyInteractionError,
+  extractContext,
+  toInteractionId,
+  toRewrite,
+ )
 import AgdaMCP.Interaction.Internal (
   InteractionM,
   catchTCErr,
   runCommandMWithLoadedFile,
  )
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
   ContextEntry (..),
   GoalError (..),
+  GoalId,
   NoLoadedFile,
+  Normalization,
  )
 
 data Request = Request
-  { requestNormalization :: Rewrite
-  , requestGoalId :: InteractionId
+  { requestNormalization :: Normalization
+  , requestGoalId :: GoalId
   }
   deriving (Eq, Show)
 
@@ -41,5 +46,8 @@ contextInternal (Request normalization goalId) =
   -- under @localTCState@ for the same reason (EmacsTop.hs). A non-existent
   -- id is classified by @classifyInteractionError@; any other @TCErr@ becomes
   -- @GoalFailed@.
-  (Right <$> liftLocalState (extractContext normalization goalId))
+  ( Right
+      <$> liftLocalState
+        (extractContext (toRewrite normalization) (toInteractionId goalId))
+  )
     `catchTCErr` (fmap Left . lift . classifyInteractionError GoalUnknownId GoalFailed)

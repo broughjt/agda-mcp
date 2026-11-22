@@ -28,7 +28,8 @@ import AgdaMCP.Interaction.Internal (
   catchTCErr,
   runCommandMWithLoadedFile,
  )
-import AgdaMCP.Interaction.Model (
+import AgdaMCP.Model (
+  GoalId,
   IntroError (..),
   NoLoadedFile,
   Span,
@@ -39,7 +40,7 @@ candidate(s) (InteractionTop.hs).
 -}
 data Request = Request
   { requestPatternLambda :: Bool
-  , requestGoalId :: InteractionId
+  , requestGoalId :: GoalId
   }
 
 -- | Success is the hole and the introduction form Agda chose.
@@ -51,7 +52,7 @@ intro = runCommandMWithLoadedFile . introInternal
 introInternal :: Request -> CommandM Response
 introInternal (Request patternLambda goalId) =
   withResolvedHole IntroUnknownId goalId $
-    introInHole patternLambda goalId
+    introInHole patternLambda
 
 introInHole ::
   Bool -> InteractionId -> Range -> Span -> CommandM Response

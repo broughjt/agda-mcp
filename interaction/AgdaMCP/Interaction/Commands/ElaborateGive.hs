@@ -5,13 +5,13 @@ module AgdaMCP.Interaction.Commands.ElaborateGive (
   elaborateGiveInternal,
 ) where
 
-import Agda.Interaction.Base (Rewrite, UseForce (..))
+import Agda.Interaction.Base (UseForce (..))
 import Agda.Interaction.Command (CommandM)
 import Agda.Interaction.InteractionTop (GiveRefine (..))
-import Agda.Syntax.Common (InteractionId)
 import Data.Bifunctor (bimap)
 import Data.Text (Text)
 
+import AgdaMCP.Interaction.Extract (toRewrite)
 import AgdaMCP.Interaction.GiveFamily (
   expectComputed,
   giveGen',
@@ -21,14 +21,20 @@ import AgdaMCP.Interaction.Internal (
   InteractionM,
   runCommandMWithLoadedFile,
  )
-import AgdaMCP.Interaction.Model (GiveError (..), NoLoadedFile, Span)
+import AgdaMCP.Model (
+  GiveError (..),
+  GoalId,
+  NoLoadedFile,
+  Normalization,
+  Span,
+ )
 
 {- | Elaborate-give always sets the force parameter to false, so we do not
 include that in the request.
 -}
 data Request = Request
-  { requestNormalization :: Rewrite
-  , requestGoalId :: InteractionId
+  { requestNormalization :: Normalization
+  , requestGoalId :: GoalId
   , requestExpression :: Text
   }
 
@@ -42,9 +48,14 @@ elaborateGive :: Request -> InteractionM (Either NoLoadedFile Response)
 elaborateGive = runCommandMWithLoadedFile . elaborateGiveInternal
 
 elaborateGiveInternal :: Request -> CommandM Response
-elaborateGiveInternal (Request normalization goalId expression) =
-  withResolvedHole GiveUnknownId goalId $ \range holeSpan -> do
+elaborateGiveInternal (Request normalization goalId' expression) =
+  withResolvedHole GiveUnknownId goalId' $ \goalId range holeSpan -> do
     outcome <-
-      giveGen' WithoutForce (ElaborateGive normalization) goalId range expression
+      giveGen'
+        WithoutForce
+        (ElaborateGive $ toRewrite normalization)
+        goalId
+        range
+        expression
     bimap (GiveFailed holeSpan) (holeSpan,)
       <$> traverse (expectComputed goalId) outcome

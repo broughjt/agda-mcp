@@ -1,15 +1,20 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module AgdaMCP.Interaction.Model (
+module AgdaMCP.Model (
   -- Goals
+  GoalId (..),
   Goal (..),
   GoalShape (..),
   HiddenMetavariable (..),
   MetasReport (..),
   ContextEntry (..),
   GoalReport (..),
+  Normalization (..),
+  Have (..),
   -- Give family
   GiveAction (..),
+  -- Make case
+  MakeCaseVariant (..),
   -- Command error sums
   NoLoadedFile (..),
   GiveError (..),
@@ -19,8 +24,6 @@ module AgdaMCP.Interaction.Model (
   Error (..),
   Warning (..),
   NonFatalError (..),
-  -- Source identity
-  Hash,
   -- Positions
   Position (..),
   Span (..),
@@ -28,15 +31,19 @@ module AgdaMCP.Interaction.Model (
   spanText,
 ) where
 
-import Agda.Syntax.Common (InteractionId)
-import Agda.Utils.Hash (Hash)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
 -- Goals
 
+{- | The identifier assigned to interactive goals (i.e. the @n@ in @?n@, Agda's
+| @InteractionId@).
+-}
+newtype GoalId = GoalId Int
+  deriving (Eq, Ord, Show)
+
 data Goal = Goal
-  { goalId :: InteractionId
+  { goalId :: GoalId
   , goalSpan :: Span
   , goalShape :: GoalShape
   }
@@ -182,13 +189,31 @@ data GoalReport = GoalReport
   }
   deriving (Eq, Show)
 
+-- | The degree to which to normalize a term (Agda's @Rewrite@).
+data Normalization
+  = AsIs
+  | Instantiated
+  | HeadNormal
+  | Simplified
+  | Normalized
+  deriving (Eq, Ord, Show, Enum, Bounded)
+
+{- | The "Have:" part of the goal display (EmacsTop.hs), consisting of
+the inferred type of the user's expression and its boundary faces.
+-}
+data Have = Have
+  { haveType :: Text
+  , haveBoundary :: [Text]
+  }
+  deriving (Eq, Show)
+
 -- See @runCommandMWithLoadedFile@
 data NoLoadedFile = NoLoadedFile
   deriving (Eq, Show)
 
 -- | How a goal/context command can fail.
 data GoalError
-  = GoalUnknownId InteractionId
+  = GoalUnknownId GoalId
   | GoalFailed Error
   deriving (Eq, Show)
 
@@ -214,12 +239,26 @@ data GiveAction
 -- | How a give/refine/give-elaborate command can fail.
 data GiveError
   = -- | A non-existent interaction id.
-    GiveUnknownId InteractionId
+    GiveUnknownId GoalId
   | {- | Any other `TCErr`. For example, a parse error, @CannotGive@,
     @CannotRefine@, or an ill-typed expression. The `Span` is the hole the
     command was filling.
     -}
     GiveFailed Span Error
+  deriving (Eq, Show)
+
+-- Make case
+
+{- | Mirrors Agda's @MakeCaseVariant@. We reproduce this because Agda's has no
+`Eq`/`Show` instances (same with @GiveAction@).
+-}
+data MakeCaseVariant
+  = -- | An ordinary function definition, whose clauses are written one per line.
+    MakeCaseFunction
+  | {- | A pattern-matching lambda, whose clauses are written inside @λ { ... }@
+    separated by @;@.
+    -}
+    MakeCaseExtendedLambda
   deriving (Eq, Show)
 
 -- This is a superset of @GiveError@, since @introTactic@ runs before any give
@@ -228,7 +267,7 @@ data GiveError
 
 -- | Ways in which an intro command can fail.
 data IntroError
-  = IntroUnknownId InteractionId
+  = IntroUnknownId GoalId
   | IntroFailed Span Error
   | IntroNotFound Span
   | IntroAmbiguous Span [Text]
