@@ -48,6 +48,8 @@
                 dontCheck
               ]
             );
+            # nixpkgs ships jsonrpc 0.2.0.0.
+            jsonrpc = hackage self "jsonrpc" "0.2.1.0" "sha256-Yq7+ZGyazdN+KfJQIE8F4CZRQ87+f2iOJg2ma1+ZefE=" { };
             # nixpkgs ships mcp-server 0.1, but we need the 0.3 API.
             mcp-server = hackage self "mcp-server" "0.3.0.1" "sha256-SFPX03m6UhuyQfnoxiiRSegZp7tkhZ0zeS/GGJtC1U4=" {
               # mcp-server needs crypton >= 1.1.4; nixpkgs ships 1.0.6.
@@ -81,15 +83,15 @@
           drv: {
             preCheck = (drv.preCheck or "") + ''
               export AGDA_MCP_STDLIB=${standardLibrary}
-              export PATH=$PWD/dist/build/agda-mcp-daemon:$PATH
+              export PATH=$PWD/dist/build/agdai-daemon:$PATH
             '';
             # Agda is built without profiling libraries, so ours cannot have them.
             enableLibraryProfiling = false;
           }
         );
-        # The clients find the daemon on PATH, so each is wrapped to put this
-        # package's daemon first there, and the daemon is wrapped to start every
-        # session from the given Agda arguments.
+        # `agdai` finds the daemon on PATH, so it is wrapped to put this
+        # package's daemon first there. The daemon and `agda-mcp` are wrapped to
+        # start every session from the given Agda arguments.
         wrapped =
           agdaArguments:
           pkgs.runCommand packageName
@@ -99,15 +101,16 @@
             }
             ''
               mkdir -p $out/bin
-              makeWrapper ${unwrapped}/bin/agda-mcp-daemon $out/bin/agda-mcp-daemon \
-                --add-flags ${pkgs.lib.escapeShellArg (pkgs.lib.escapeShellArgs agdaArguments)}
-              for client in agda-mcp agdai; do
-                makeWrapper ${unwrapped}/bin/$client $out/bin/$client \
-                  --prefix PATH : $out/bin
+              for server in agdai-daemon agda-mcp; do
+                makeWrapper ${unwrapped}/bin/$server $out/bin/$server \
+                  --add-flags ${pkgs.lib.escapeShellArg (pkgs.lib.escapeShellArgs agdaArguments)}
               done
+              makeWrapper ${unwrapped}/bin/agdai $out/bin/agdai \
+                --prefix PATH : $out/bin
             '';
         # Mirrors `agda.withPackages` by cooking up a libraries file listing the
-        # selected libraries and starting the daemon with `--library-file`.
+        # selected libraries and starting the daemon and `agda-mcp` with
+        # `--library-file`.
         withPackages =
           selection:
           let

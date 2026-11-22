@@ -1,6 +1,544 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 module Main (main) where
 
-import AgdaMCP.CLI qualified as CLI
+import Autodocodec (
+  HasCodec (..),
+  object,
+  requiredField,
+  toJSONViaCodec,
+  (.=),
+ )
+import Control.Exception (
+  Exception,
+  Handler (..),
+  IOException,
+  bracket,
+  bracketOnError,
+  catchJust,
+  catches,
+  displayException,
+  handle,
+  throwIO,
+  try,
+  tryJust,
+ )
+import Control.Monad (guard, void, when)
+import Crypto.Hash.SHA256 qualified as SHA256
+import Data.Aeson.Text (encodeToLazyText)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.Maybe (isJust)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.IO qualified as Text.IO
+import Data.Text.Lazy qualified as Text.Lazy
+import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import GHC.Foreign qualified
+import GHC.IO.Encoding (
+  getFileSystemEncoding,
+  setFileSystemEncoding,
+  setForeignEncoding,
+  setLocaleEncoding,
+ )
+import Network.Socket (
+  Family (AF_UNIX),
+  SockAddr (SockAddrUnix),
+  Socket,
+  SocketType (Stream),
+  bind,
+  close,
+  connect,
+  defaultProtocol,
+  listen,
+  maxListenQueue,
+  socket,
+  socketToHandle,
+ )
+import Options.Applicative (
+  Parser,
+  ParserInfo,
+  auto,
+  command,
+  execParser,
+  failureCode,
+  fullDesc,
+  header,
+  help,
+  helper,
+  info,
+  long,
+  metavar,
+  option,
+  progDesc,
+  subparser,
+  switch,
+  value,
+ )
+import System.Directory (
+  XdgDirectory (XdgCache),
+  canonicalizePath,
+  createDirectoryIfMissing,
+  findExecutable,
+  getCurrentDirectory,
+  getFileSize,
+  getModificationTime,
+  getXdgDirectory,
+  listDirectory,
+  removeFile,
+ )
+import System.Environment (lookupEnv)
+import System.Exit (ExitCode (..), exitWith)
+import System.FileLock (SharedExclusive (Exclusive), withFileLock)
+import System.FilePath (takeDirectory, takeExtension, (</>))
+import System.IO (
+  BufferMode (..),
+  Handle,
+  IOMode (AppendMode, ReadWriteMode),
+  hClose,
+  hSetBuffering,
+  hSetEncoding,
+  mkTextEncoding,
+  stderr,
+  stdin,
+  stdout,
+  withFile,
+ )
+import System.IO.Error (isDoesNotExistError)
+import System.Info (os)
+import System.Process (
+  CreateProcess (..),
+  StdStream (UseHandle),
+  createProcess,
+  proc,
+ )
+import Text.Printf (printf)
+
+import JSONRPC (JSONRPCErrorInfo (JSONRPCErrorInfo))
+
+import AgdaMCP.Protocol (
+  CounterGetRequest (..),
+  CounterIncrementRequest (..),
+  StatusRequest (..),
+  StatusResponse (..),
+  StopRequest (..),
+  renderCounterGetResponse,
+  renderCounterIncrementResponse,
+ )
+import AgdaMCP.Protocol.Client qualified as Client
+import Data.Bool (bool)
 
 main :: IO ()
-main = CLI.main
+main = do
+  utf8 <- mkTextEncoding "UTF-8//ROUNDTRIP"
+  setFileSystemEncoding utf8
+  setForeignEncoding utf8
+  setLocaleEncoding utf8
+  mapM_ (`hSetEncoding` utf8) [stdin, stdout, stderr]
+
+  hSetBuffering stderr LineBuffering
+
+  (output, outcome) <-
+    (execParser parserInformation >>= runCommand)
+      `catches` [ Handler $ \(DaemonError text) ->
+                    -- No daemon could be found, started, or connected to.
+                    pure (text, Unreachable)
+                , Handler $ \(failure :: Client.TransportError) ->
+                    -- Able to connect to the daemon, but communication broke
+                    -- protocol.
+                    pure
+                      ( Text.pack (displayException failure)
+                      , Unreachable
+                      )
+                , Handler $ \(Client.ProtocolError (JSONRPCErrorInfo code message _)) ->
+                    -- The daemon answered with a protocol-level (JSON-RPC) error.
+                    pure
+                      ( daemonName
+                          <> " refused the request: "
+                          <> message
+                          <> " (JSON-RPC error "
+                          <> Text.pack (show code)
+                          <> ")"
+                      , Refused
+                      )
+                ]
+  let destination = outcomeHandle outcome
+  Text.IO.hPutStrLn destination $
+    if destination == stderr then "agdai: " <> output else output
+  exitWith $ outcomeExitCode outcome
+
+runCommand :: Invocation -> IO (Text, Outcome)
+runCommand (Invocation json verb) = do
+  root <- findProjectRoot =<< getCurrentDirectory
+  daemon <- locateDaemon root
+  case verb of
+    CounterGet ->
+      (,Success) . render renderCounterGetResponse json
+        <$> withDaemon daemon (flip Client.counterGet CounterGetRequest)
+    CounterIncrement by ->
+      (,Success) . render renderCounterIncrementResponse json
+        <$> withDaemon daemon (flip Client.counterIncrement $ CounterIncrementRequest by)
+    Status -> do
+      status <-
+        StatusOutput root . fmap statusPid
+          <$> withRunningDaemon daemon (flip Client.status StatusRequest)
+      pure
+        ( render renderStatusOutput json status
+        , bool NoDaemon Success $ isJust $ statusOutputPid status
+        )
+    Stop ->
+      (,Success) . render renderStopOutput json . StopOutput root . isJust
+        <$> withRunningDaemon daemon (flip Client.stop StopRequest)
+
+-- Command line parsing
+
+-- "Envisioning the hereafter, listenin' to Steve Wonder"
+data Invocation = Invocation
+  { commandJson :: Bool
+  , commandVerb :: Command
+  }
+  deriving (Eq, Show)
+
+data Command
+  = CounterGet
+  | CounterIncrement Int
+  | Status
+  | Stop
+  deriving (Eq, Show)
+
+parserInformation :: ParserInfo Invocation
+parserInformation =
+  info
+    (helper <*> invocationParser)
+    ( fullDesc
+        <> header "agdai - use Agda interactively on the command line"
+        <> failureCode (outcomeInt Usage)
+    )
+
+invocationParser :: Parser Invocation
+invocationParser =
+  subparser $
+    metavar "VERB"
+      <> subcommand
+        "counter-get"
+        "Get the value of the counter."
+        (pure CounterGet)
+      <> subcommand
+        "counter-increment"
+        "Increment the value of the counter."
+        ( CounterIncrement
+            <$> option
+              auto
+              (long "by" <> metavar "N" <> value 1 <> help "how much to add (default 1)")
+        )
+      <> subcommand
+        "status"
+        "Report whether the daemon is running."
+        (pure Status)
+      <> subcommand
+        "stop"
+        "Ask the daemon to exit."
+        (pure Stop)
+ where
+  subcommand name summary parser =
+    command name $
+      info (helper <*> (Invocation <$> jsonSwitch <*> parser)) (progDesc summary)
+  jsonSwitch = switch $ long "json" <> help "print the output as JSON"
+
+-- Output
+
+data Outcome
+  = Success
+  | -- | @status@ found no daemon serving the project.
+    NoDaemon
+  | -- | The command line arguments did not parse.
+    Usage
+  | -- | No daemon could be found, started, or connected to.
+    Unreachable
+  | -- | The daemon answered with a JSON-RPC error.
+    Refused
+  deriving (Eq, Show)
+
+outcomeInt :: Outcome -> Int
+outcomeInt Success = 0
+outcomeInt NoDaemon = 1
+outcomeInt Usage = 2
+outcomeInt Unreachable = 2
+outcomeInt Refused = 3
+
+outcomeExitCode :: Outcome -> ExitCode
+outcomeExitCode Success = ExitSuccess
+outcomeExitCode outcome = ExitFailure $ outcomeInt outcome
+
+outcomeHandle :: Outcome -> Handle
+outcomeHandle Success = stdout
+outcomeHandle NoDaemon = stdout
+outcomeHandle Usage = stderr
+outcomeHandle Unreachable = stderr
+outcomeHandle Refused = stderr
+
+data StatusOutput = StatusOutput
+  { statusOutputRoot :: FilePath
+  , statusOutputPid :: Maybe Int
+  }
+  deriving (Eq, Show)
+
+data StopOutput = StopOutput
+  { stopOutputRoot :: FilePath
+  , stopOutputStopping :: Bool
+  }
+  deriving (Eq, Show)
+
+instance HasCodec StatusOutput where
+  codec =
+    object "StatusOutput" $
+      StatusOutput
+        <$> requiredField "root" "The project root." .= statusOutputRoot
+        <*> requiredField "pid" "The serving daemon's process ID, if any."
+          .= statusOutputPid
+
+instance HasCodec StopOutput where
+  codec =
+    object "StopOutput" $
+      StopOutput
+        <$> requiredField "root" "The project root." .= stopOutputRoot
+        <*> requiredField "stopping" "Whether a daemon was asked to stop."
+          .= stopOutputStopping
+
+render :: (HasCodec response) => (response -> Text) -> Bool -> response -> Text
+render renderText =
+  bool renderText (Text.Lazy.toStrict . encodeToLazyText . toJSONViaCodec)
+
+renderStatusOutput :: StatusOutput -> Text
+renderStatusOutput (StatusOutput root pid) =
+  maybe
+    (renderNoDaemon root)
+    ( \pid' ->
+        daemonName
+          <> " is serving "
+          <> Text.pack root
+          <> " (pid "
+          <> Text.pack (show pid')
+          <> ")"
+    )
+    pid
+
+renderStopOutput :: StopOutput -> Text
+renderStopOutput (StopOutput root stopping)
+  | stopping =
+      "stopping the " <> daemonName <> " serving " <> Text.pack root
+  | otherwise = renderNoDaemon root
+
+renderNoDaemon :: FilePath -> Text
+renderNoDaemon root = "no " <> daemonName <> " is serving " <> Text.pack root
+
+-- Daemon
+
+-- | Run an action against the daemon, starting one if none is listening.
+withDaemon :: Daemon -> (Handle -> IO a) -> IO a
+withDaemon daemon body = do
+  createDirectoryIfMissing True $ daemonDirectory daemon
+  bracket (connectOrSpawn daemon) hClose body
+
+{- | Run an action on a fresh connection to the daemon if one is listening, and
+return @Nothing@ without starting one otherwise.
+-}
+withRunningDaemon :: Daemon -> (Handle -> IO a) -> IO (Maybe a)
+withRunningDaemon daemon body =
+  bracket (tryConnect daemon) (mapM_ hClose) $ traverse body
+
+locateDaemon :: FilePath -> IO Daemon
+locateDaemon root = do
+  executable <-
+    findExecutable (Text.unpack daemonName)
+      >>= maybe
+        (throwIO $ DaemonError $ daemonName <> " is not on PATH")
+        pure
+  directory <- findDaemonDirectory root =<< identifyBuild executable
+  let socketPath = directory </> socketFile
+  size <- ByteString.length <$> fileSystemBytes socketPath
+  when (size >= socketPathLimit) $
+    throwIO $
+      DaemonError $
+        "the socket path "
+          <> Text.pack socketPath
+          <> " is "
+          <> Text.pack (show size)
+          <> " bytes, and a Unix socket's path must be shorter than "
+          <> Text.pack (show socketPathLimit)
+          <> "; set XDG_RUNTIME_DIR to a shorter directory"
+  pure
+    Daemon
+      { daemonRoot = root
+      , daemonExecutable = executable
+      , daemonDirectory = directory
+      }
+
+daemonName :: Text
+daemonName = "agdai-daemon"
+
+logFile :: FilePath
+logFile = "log"
+
+spawnLockFile :: FilePath
+spawnLockFile = "spawn.lock"
+
+socketFile :: FilePath
+socketFile = "socket"
+
+-- | No daemon could be found, started, or connected to.
+newtype DaemonError = DaemonError Text
+  deriving (Show)
+
+instance Exception DaemonError
+
+data Daemon = Daemon
+  { daemonRoot :: FilePath
+  , daemonExecutable :: FilePath
+  , daemonDirectory :: FilePath
+  }
+
+{- |
+ * Try to connect
+ * Failing that, take the spawn lock and try to connect again (since the lock's
+   previous holder may have started a daemon)
+ * Still failing, start a daemon
+-}
+connectOrSpawn :: Daemon -> IO Handle
+connectOrSpawn daemon =
+  tryConnect daemon
+    >>= maybe
+      ( withFileLock (daemonDirectory daemon </> spawnLockFile) Exclusive $
+          const $
+            tryConnect daemon >>= maybe (startDaemon daemon) pure
+      )
+      pure
+
+tryConnect :: Daemon -> IO (Maybe Handle)
+tryConnect daemon =
+  either (const Nothing) Just
+    <$> tryJust
+      (guard . noDaemon)
+      (openConnection $ daemonDirectory daemon </> socketFile)
+
+openConnection :: FilePath -> IO Handle
+openConnection path =
+  handle
+    ( \(exception :: IOException) ->
+        if noDaemon exception
+          then throwIO exception
+          else
+            throwIO $
+              DaemonError $
+                "could not connect to "
+                  <> Text.pack path
+                  <> ": "
+                  <> Text.pack (displayException exception)
+    )
+    $ bracketOnError (socket AF_UNIX Stream defaultProtocol) close
+    $ \connection ->
+      (connect connection $ SockAddrUnix path)
+        *> socketToHandle connection ReadWriteMode
+
+noDaemon :: IOException -> Bool
+noDaemon = isDoesNotExistError
+
+startDaemon :: Daemon -> IO Handle
+startDaemon daemon = do
+  let path = daemonDirectory daemon </> socketFile
+  catchJust (guard . isDoesNotExistError) (removeFile path) (const $ pure ())
+  listener <- listenOn path
+  bracketOnError (openConnection path) hClose $ \connection -> do
+    inherited <- socketToHandle listener ReadWriteMode
+    void $
+      withFile (daemonDirectory daemon </> logFile) AppendMode $ \logHandle ->
+        createProcess
+          (proc (daemonExecutable daemon) ["--root", daemonRoot daemon])
+            { cwd = Just $ daemonRoot daemon
+            , new_session = True
+            , std_in = UseHandle inherited
+            , std_out = UseHandle logHandle
+            , std_err = UseHandle logHandle
+            , close_fds = True
+            }
+    pure connection
+
+listenOn :: FilePath -> IO Socket
+listenOn path = do
+  bracketOnError (socket AF_UNIX Stream defaultProtocol) close $ \listener -> do
+    bind listener $ SockAddrUnix path
+    listen listener maxListenQueue
+    pure listener
+
+-- Paths
+
+{- | Find the project root, which is marked by a @.agda-lib@ file, walking up
+from @directory@. When the filesystem root or a directory that cannot be read is
+reached, return @directory@ canonicalized.
+-}
+findProjectRoot :: FilePath -> IO FilePath
+findProjectRoot directory = do
+  start <- canonicalizePath directory
+  let walk candidate = do
+        entries <- try $ listDirectory candidate
+        case entries of
+          Left (_ :: IOException) -> pure start
+          Right names
+            | any ((== ".agda-lib") . takeExtension) names -> pure candidate
+            | parent == candidate -> pure start
+            | otherwise -> walk parent
+           where
+            parent = takeDirectory candidate
+  walk start
+
+data BuildIdentity = BuildIdentity
+  { buildExecutable :: FilePath
+  , buildSize :: Integer
+  , buildModified :: Integer
+  -- ^ Modification time as POSIX seconds.
+  }
+  deriving (Eq, Show)
+
+identifyBuild :: FilePath -> IO BuildIdentity
+identifyBuild executable = do
+  size <- getFileSize executable
+  modified <- getModificationTime executable
+  pure
+    BuildIdentity
+      { buildExecutable = executable
+      , buildSize = size
+      , buildModified = floor $ utcTimeToPOSIXSeconds modified
+      }
+
+findDaemonDirectory :: FilePath -> BuildIdentity -> IO FilePath
+findDaemonDirectory root build = do
+  digest <-
+    SHA256.hash . ByteString.intercalate "\0"
+      <$> traverse
+        fileSystemBytes
+        [ root
+        , buildExecutable build
+        , show $ buildSize build
+        , show $ buildModified build
+        ]
+  let name = concatMap (printf "%02x") $ ByteString.unpack $ ByteString.take 8 digest
+  (</> name) <$> findRuntimeDirectory
+
+findRuntimeDirectory :: IO FilePath
+findRuntimeDirectory = do
+  runtimeMaybe <- lookupEnv "XDG_RUNTIME_DIR"
+  case runtimeMaybe of
+    Just runtime | not (null runtime) -> pure $ runtime </> "agdai"
+    _ -> getXdgDirectory XdgCache "agdai"
+
+-- Helpers
+
+-- | A path as the bytes the operating system sees.
+fileSystemBytes :: FilePath -> IO ByteString
+fileSystemBytes path = do
+  encoding <- getFileSystemEncoding
+  GHC.Foreign.withCStringLen encoding path ByteString.packCStringLen
+
+-- | The size of @sun_path@, which holds the path and its terminating NUL.
+socketPathLimit :: Int
+socketPathLimit = if os == "linux" then 108 else 104

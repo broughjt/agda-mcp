@@ -1,236 +1,186 @@
-{- | The daemon's serve loop: a Unix socket in front of a request handler. The
-handler is a parameter, so this library does not depend on Agda.
--}
+{-# LANGUAGE OverloadedStrings #-}
+
 module AgdaMCP.Protocol.Server (
-  Server (..),
-  AlreadyServed (..),
+  Handler,
   serve,
 ) where
 
-import Control.Concurrent (forkIO, threadDelay)
+import Autodocodec (parseJSONViaCodec, toJSONViaCodec)
+import Control.Concurrent (forkIOWithUnmask)
 import Control.Concurrent.Async (cancel, link, withAsync)
-import Control.Concurrent.MVar (
-  MVar,
-  newEmptyMVar,
-  newMVar,
-  takeMVar,
-  tryPutMVar,
-  withMVar,
- )
 import Control.Concurrent.STM (
-  TVar,
   atomically,
   check,
   modifyTVar',
   newTVarIO,
   readTVar,
-  writeTVar,
  )
 import Control.Exception (
-  Exception,
   IOException,
+  SomeAsyncException,
+  SomeException (..),
   catch,
+  displayException,
   finally,
+  fromException,
+  mask_,
   throwIO,
   try,
  )
-import Control.Monad (forever, void)
-import Data.Aeson (Value)
-import GHC.Clock (getMonotonicTime)
+import Control.Monad (forever, unless, void)
+import Data.Aeson (
+  Result (..),
+  ToJSON,
+  Value (Null),
+  eitherDecodeStrict,
+  encode,
+  fromJSON,
+  object,
+ )
+import Data.Aeson.Types (parseEither)
+import Data.ByteString.Char8 qualified as ByteString
+import Data.ByteString.Lazy qualified as ByteString.Lazy
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import JSONRPC (
+  JSONRPCError (JSONRPCError),
+  JSONRPCErrorInfo (JSONRPCErrorInfo),
+  JSONRPCMessage (..),
+  JSONRPCRequest (JSONRPCRequest),
+  JSONRPCResponse (JSONRPCResponse),
+  RequestId (..),
+  rPC_VERSION,
+ )
+import JSONRPC qualified
 import Network.Socket (
-  Family (AF_UNIX),
-  SockAddr (SockAddrUnix),
   Socket,
-  SocketType (Stream),
   accept,
-  bind,
-  close,
-  defaultProtocol,
-  listen,
-  socket,
   socketToHandle,
  )
-import System.Directory (doesFileExist, removeFile)
-import System.FileLock (SharedExclusive (Exclusive), tryLockFile, unlockFile)
-import System.IO (Handle, IOMode (ReadWriteMode), hClose)
-import System.Posix.Process (getProcessID)
+import System.IO (Handle, IOMode (ReadWriteMode), hClose, hFlush, hIsEOF)
+import System.Timeout (timeout)
 
 import AgdaMCP.Protocol (
-  BuildIdentity,
-  Control (..),
-  HelloRequest (..),
-  HelloResponse (..),
-  MalformedLine,
-  Status (..),
-  Stopping (..),
-  protocolVersion,
-  receive,
-  send,
+  Method,
+  SomeMethod (..),
+  methodName,
+  methods,
  )
-import AgdaMCP.Protocol.Paths (Paths (..))
 
-data Server = Server
-  { serverRoot :: FilePath
-  , serverPaths :: Paths
-  , serverBuild :: BuildIdentity
-  , serverIdleTimeout :: Int
-  -- ^ Seconds without a request after which the server exits.
-  , serverReady :: IO ()
-  {- ^ Run once the socket is listening. The daemon prints @ready@ to the pipe
-  its parent is waiting on.
-  -}
-  , serverHandler :: Value -> IO Value
-  -- ^ Answers one request. Calls are serialised; no two run at once.
-  }
+type Handler =
+  forall request response. Method request response -> request -> IO response
 
--- | Another server holds the daemon lock of these paths.
-newtype AlreadyServed = AlreadyServed FilePath
-  deriving (Show)
-
-instance Exception AlreadyServed
-
-{- | Serve until told to stop or left idle. In order: take the daemon lock
-(throwing `AlreadyServed` if another server holds it), unlink a stale socket,
-bind and listen, signal readiness, then loop. Each connection runs in its own
-thread, which answers the hello or a control at once and then waits its turn
-for the handler. Shutdown closes the listener and unlinks the socket first,
-then waits for in-flight connections.
+{- | Serve on a listening socket until the @shutdown@ action returns, then
+drain the connections already queued and wait for each connection to respond.
+The @shutdown@ action must make the socket unreachable (unlink it) before it
+returns, so that the drained queue is final.
 -}
-serve :: Server -> IO ()
-serve server = do
-  held <- tryLockFile (daemonLockPath paths) Exclusive
-  case held of
-    Nothing -> throwIO $ AlreadyServed $ serverRoot server
-    Just lock -> (`finally` unlockFile lock) $ do
-      removeIfPresent $ socketPath paths
-      listener <- socket AF_UNIX Stream defaultProtocol
-      bind listener $ SockAddrUnix $ socketPath paths
-      listen listener 16
-      turn <- newMVar ()
-      stopRequested <- newEmptyMVar
-      inFlight <- newTVarIO 0
-      lastActivity <- newTVarIO =<< getMonotonicTime
-      let session =
-            Session
-              { server = server
-              , turn = turn
-              , stopRequested = stopRequested
-              , inFlight = inFlight
-              , lastActivity = lastActivity
-              }
-      withAsync (acceptLoop session listener) $ \acceptor ->
-        withThread (idleWatch session) $ do
-          link acceptor
-          serverReady server
-          takeMVar stopRequested
-          -- Stop taking connections before the in-flight ones drain, so a
-          -- late client finds no socket rather than an unanswered one. The
-          -- acceptor goes first: closing the listener under it would end it
-          -- with an error, and it is linked.
-          cancel acceptor
-          close listener
-          removeIfPresent $ socketPath paths
-          atomically $ readTVar inFlight >>= check . (== 0)
- where
-  paths = serverPaths server
+serve :: Socket -> Handler -> IO () -> IO ()
+serve listener handler waitForShutdown = do
+  -- We keep track of the number of requests currently in flight so we use it to
+  -- check that all in-flight requests have been handled during graceful
+  -- shutdown.
+  inFlight <- newTVarIO (0 :: Int)
+  -- We count in the acceptor, not in the connection's thread, and mask so that
+  -- a cancel or timeout lands only while `accept` is waiting, and not between
+  -- accepting, counting, or forking. Shutdown therefore never sees a connection
+  -- that has been accepted but not yet counted.
+  let acceptOne = mask_ $ do
+        (connection, _) <- accept listener
+        atomically $ modifyTVar' inFlight (+ 1)
+        void $ forkIOWithUnmask $ \unmask ->
+          unmask (serveConnection handler connection)
+            `finally` atomically (modifyTVar' inFlight (subtract 1))
+      -- The connections queued before the socket became unreachable. None
+      -- can arrive after, so an accept that waits has found the queue empty.
+      drainBacklog =
+        timeout 100000 acceptOne >>= maybe (pure ()) (const drainBacklog)
+  withAsync (forever acceptOne) $ \acceptor -> do
+    link acceptor
+    waitForShutdown
+    cancel acceptor
+    drainBacklog
+    atomically $ readTVar inFlight >>= check . (== 0)
 
--- | What the connection handlers and the idle watcher share.
-data Session = Session
-  { server :: Server
-  , turn :: MVar ()
-  , stopRequested :: MVar ()
-  , inFlight :: TVar Int
-  , lastActivity :: TVar Double
-  -- ^ Monotonic seconds at the end of the latest connection.
-  }
-
-{- | Run the body with a thread alongside it, killed when the body finishes.
-Linked, so the thread dying takes the server down rather than leaving it deaf.
--}
-withThread :: IO () -> IO a -> IO a
-withThread action body = withAsync action $ \thread -> link thread >> body
-
-removeIfPresent :: FilePath -> IO ()
-removeIfPresent path = do
-  present <- doesFileExist path
-  if present then removeFile path else pure ()
-
-{- | Accept connections until killed. The in-flight count is raised here rather
-than in the connection's thread, so shutdown never sees a connection that has
-been accepted but not yet counted.
--}
-acceptLoop :: Session -> Socket -> IO ()
-acceptLoop session listener = forever $ do
-  (connection, _) <- accept listener
-  atomically $ modifyTVar' (inFlight session) (+ 1)
-  void $ forkIO $ serveConnection session connection `finally` finish
- where
-  finish = do
-    now <- getMonotonicTime
-    atomically $ do
-      modifyTVar' (inFlight session) (subtract 1)
-      writeTVar (lastActivity session) now
-
-{- | One connection: the hello or control line, then for an accepted hello the
-request. The handler runs to completion whatever the client does; a write that
-fails because the client has gone is dropped.
--}
-serveConnection :: Session -> Socket -> IO ()
-serveConnection session connection = do
+serveConnection :: Handler -> Socket -> IO ()
+serveConnection handler connection = do
   handle_ <- socketToHandle connection ReadWriteMode
-  (exchange handle_ `catch` clientGone `catch` malformed)
+  (exchange handle_ `catch` clientGone)
     `finally` void (try (hClose handle_) :: IO (Either IOException ()))
  where
   exchange :: Handle -> IO ()
   exchange handle_ = do
-    hello <- receive handle_
-    case hello of
-      Nothing -> pure ()
-      Just (HelloControl ControlStatus) -> do
-        pid <- getProcessID
-        send
-          handle_
-          Status
-            { statusRoot = serverRoot $ server session
-            , statusPid = fromIntegral pid
-            , statusBuild = build
-            }
-      Just (HelloControl ControlStop) -> do
-        send handle_ Stopping
-        void $ tryPutMVar (stopRequested session) ()
-      Just (HelloBuild version theirs)
-        | theirs /= build -> send handle_ $ BuildMismatch build
-        | version /= protocolVersion ->
-            send handle_ $ ProtocolMismatch protocolVersion
-        | otherwise -> do
-            send handle_ HelloOk
-            request <- receive handle_
-            maybe (pure ()) (\r -> send handle_ =<< handleInTurn r) request
+    closed <- hIsEOF handle_
+    unless closed $ do
+      line <- ByteString.hGetLine handle_
+      case eitherDecodeStrict line of
+        Left _ ->
+          refuse handle_ $
+            JSONRPCErrorInfo JSONRPC.pARSE_ERROR "the line is not JSON" Nothing
+        Right value -> case fromJSON value of
+          Success
+            (RequestMessage (JSONRPCRequest version requestId methodName' parameters))
+              | version == rPC_VERSION ->
+                  respond methodName' parameters
+                    >>= either
+                      (send handle_ . JSONRPCError rPC_VERSION requestId)
+                      (send handle_ . JSONRPCResponse rPC_VERSION requestId)
+          -- We ignore notifications
+          Success (NotificationMessage _) -> pure ()
+          _ ->
+            refuse handle_ $
+              JSONRPCErrorInfo
+                JSONRPC.iNVALID_REQUEST
+                "the line is not a JSON-RPC 2.0 request"
+                Nothing
 
-  build = serverBuild $ server session
+  respond :: Text -> Value -> IO (Either JSONRPCErrorInfo Value)
+  respond methodName' parameters =
+    case Map.lookup methodName' methodsByName of
+      Nothing ->
+        pure . Left $
+          JSONRPCErrorInfo
+            JSONRPC.mETHOD_NOT_FOUND
+            ("unknown method " <> methodName')
+            Nothing
+      Just (SomeMethod method) ->
+        -- JSON-RPC lets a request leave its parameters out.
+        let parameters' = case parameters of
+              Null -> object []
+              _ -> parameters
+         in case parseEither parseJSONViaCodec parameters' of
+              Left message ->
+                pure . Left $
+                  JSONRPCErrorInfo JSONRPC.iNVALID_PARAMS (Text.pack message) Nothing
+              Right request ->
+                try (toJSONViaCodec <$> handler method request)
+                  >>= either internalError (pure . Right)
 
-  handleInTurn request =
-    withMVar (turn session) $ \() -> serverHandler (server session) request
+  refuse :: Handle -> JSONRPCErrorInfo -> IO ()
+  refuse handle_ = send handle_ . JSONRPCError rPC_VERSION (RequestId Null)
 
+  internalError :: SomeException -> IO (Either JSONRPCErrorInfo Value)
+  internalError exception@(SomeException inner) = case fromException exception of
+    Just (_ :: SomeAsyncException) -> throwIO exception
+    Nothing ->
+      pure . Left $
+        JSONRPCErrorInfo
+          JSONRPC.iNTERNAL_ERROR
+          (Text.pack $ displayException inner)
+          Nothing
+
+  -- If the client leaves before we can respond, screw em'
   clientGone :: IOException -> IO ()
-  clientGone _ = pure ()
+  clientGone = const $ pure ()
 
-  malformed :: MalformedLine -> IO ()
-  malformed _ = pure ()
+methodsByName :: Map Text SomeMethod
+methodsByName =
+  Map.fromList
+    [(methodName method, some) | some@(SomeMethod method) <- methods]
 
-{- | Fire the shutdown once no connection has been open for the idle timeout.
-The clock is read again after every sleep, so a connection that arrives while
-sleeping pushes the deadline out.
--}
-idleWatch :: Session -> IO ()
-idleWatch session = forever $ do
-  now <- getMonotonicTime
-  (open, latest) <-
-    atomically $
-      (,) <$> readTVar (inFlight session) <*> readTVar (lastActivity session)
-  let deadline = latest + fromIntegral (serverIdleTimeout $ server session)
-  if open == 0 && now >= deadline
-    then do
-      void $ tryPutMVar (stopRequested session) ()
-      threadDelay maxBound
-    else threadDelay $ max 100000 $ ceiling $ (deadline - now) * 1000000
+send :: (ToJSON a) => Handle -> a -> IO ()
+send handle_ message = do
+  ByteString.Lazy.hPut handle_ $ encode message <> "\n"
+  hFlush handle_
