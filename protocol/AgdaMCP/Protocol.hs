@@ -14,6 +14,7 @@ module AgdaMCP.Protocol (
   CounterGetResponse (..),
   CounterIncrementRequest (..),
   CounterIncrementResponse (..),
+  LoadRequest (..),
   renderCounterGetResponse,
   renderCounterIncrementResponse,
 ) where
@@ -31,6 +32,7 @@ import AgdaMCP.Protocol.Tools (
   CounterGetResponse (..),
   CounterIncrementRequest (..),
   CounterIncrementResponse (..),
+  LoadRequest (..),
   renderCounterGetResponse,
   renderCounterIncrementResponse,
  )

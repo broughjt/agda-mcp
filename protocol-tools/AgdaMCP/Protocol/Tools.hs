@@ -5,6 +5,7 @@ module AgdaMCP.Protocol.Tools (
   CounterGetResponse (..),
   CounterIncrementRequest (..),
   CounterIncrementResponse (..),
+  LoadRequest (..),
   renderCounterGetResponse,
   renderCounterIncrementResponse,
 ) where
@@ -29,6 +30,12 @@ newtype CounterIncrementRequest = CounterIncrementRequest {incrementBy :: Int}
   deriving (Eq, Show)
 
 newtype CounterIncrementResponse = CounterIncrementResponse {newCount :: Int}
+  deriving (Eq, Show)
+
+data LoadRequest = LoadRequest
+  { loadPath :: FilePath
+  , loadArguments :: [Text]
+  }
   deriving (Eq, Show)
 
 instance HasCodec CounterGetRequest where
@@ -56,6 +63,9 @@ instance HasCodec CounterIncrementResponse where
       CounterIncrementResponse
         <$> requiredField "new_count" "The counter's value after adding."
           .= newCount
+
+instance HasCodec LoadRequest where
+  codec = error "not implemented"
 
 renderCounterGetResponse :: CounterGetResponse -> Text
 renderCounterGetResponse = renderCounter . count
