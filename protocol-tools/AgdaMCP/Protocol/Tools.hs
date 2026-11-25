@@ -65,7 +65,15 @@ instance HasCodec CounterIncrementResponse where
           .= newCount
 
 instance HasCodec LoadRequest where
-  codec = error "not implemented"
+  codec =
+    object "LoadRequest" $
+      LoadRequest
+        <$> requiredField "path" "The Agda source file to load." .= loadPath
+        <*> optionalFieldWithOmittedDefault
+          "arguments"
+          []
+          "Agda command-line arguments for this load."
+          .= loadArguments
 
 renderCounterGetResponse :: CounterGetResponse -> Text
 renderCounterGetResponse = renderCounter . count
