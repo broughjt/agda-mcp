@@ -68,9 +68,11 @@ import Options.Applicative (
   helper,
   info,
   long,
+  many,
   metavar,
   option,
   progDesc,
+  strArgument,
   subparser,
   switch,
   value,
@@ -119,6 +121,7 @@ import JSONRPC (JSONRPCErrorInfo (JSONRPCErrorInfo))
 import AgdaMCP.Protocol (
   CounterGetRequest (..),
   CounterIncrementRequest (..),
+  LoadRequest (..),
   StatusRequest (..),
   StatusResponse (..),
   StopRequest (..),
@@ -178,6 +181,7 @@ runCommand (Invocation json verb) = do
     CounterIncrement by ->
       (,Success) . render renderCounterIncrementResponse json
         <$> withDaemon daemon (flip Client.counterIncrement $ CounterIncrementRequest by)
+    Load _ -> error "not implemented"
     Status -> do
       status <-
         StatusOutput root . fmap statusPid
@@ -202,6 +206,7 @@ data Invocation = Invocation
 data Command
   = CounterGet
   | CounterIncrement Int
+  | Load LoadRequest
   | Status
   | Stop
   deriving (Eq, Show)
@@ -230,6 +235,14 @@ invocationParser =
             <$> option
               auto
               (long "by" <> metavar "N" <> value 1 <> help "how much to add (default 1)")
+        )
+      <> subcommand
+        "load"
+        "Load an Agda source file." -- TODO(jackson)
+        ( fmap Load $
+            LoadRequest
+              <$> strArgument (metavar "PATH")
+              <*> many (strArgument $ metavar "AGDA_ARGUMENTS...")
         )
       <> subcommand
         "status"

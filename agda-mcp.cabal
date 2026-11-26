@@ -60,9 +60,11 @@ library protocol-tools
   exposed-modules:
     AgdaMCP.Protocol.Tools
   build-depends:
+      agda-mcp:model,
       autodocodec,
       base >= 4.18 && < 5,
-      text
+      text,
+      unordered-containers
   default-language: GHC2021
   ghc-options:
       -Wall
