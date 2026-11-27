@@ -141,7 +141,6 @@ library protocol-server
 library
   hs-source-dirs: src
   exposed-modules:
-    AgdaMCP.Render
     AgdaMCP.Source
   build-depends:
       agda-mcp:interaction,
