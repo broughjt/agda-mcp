@@ -163,6 +163,8 @@ data GiveRejection = GiveRejection
 
 data GiveRejectionReason
   = GiveRejectionReasonUnknownGoal
+  | GiveRejectionReasonRepeatedGoal
+  | GiveRejectionReasonBlankExpression
   | GiveRejectionReasonError Span Error
   deriving (Eq, Show)
 
@@ -383,6 +385,17 @@ instance HasCodec GiveResponse where
               , ("GiveRejectionReasonUnknownGoal", pureCodec GiveRejectionReasonUnknownGoal)
               )
             ,
+              ( "repeated_goal"
+              , ("GiveRejectionReasonRepeatedGoal", pureCodec GiveRejectionReasonRepeatedGoal)
+              )
+            ,
+              ( "blank_expression"
+              ,
+                ( "GiveRejectionReasonBlankExpression"
+                , pureCodec GiveRejectionReasonBlankExpression
+                )
+              )
+            ,
               ( "error"
               ,
                 ( "GiveRejectionReasonError"
@@ -392,6 +405,8 @@ instance HasCodec GiveResponse where
             ]
 
     reasonEncoder GiveRejectionReasonUnknownGoal = ("unknown_goal", pureCodec ())
+    reasonEncoder GiveRejectionReasonRepeatedGoal = ("repeated_goal", pureCodec ())
+    reasonEncoder GiveRejectionReasonBlankExpression = ("blank_expression", pureCodec ())
     reasonEncoder (GiveRejectionReasonError hole failure') =
       ("error", mapToEncoder (hole, failure') failure)
 
@@ -695,8 +710,15 @@ renderGiveResponse (GiveResponseRejected rejection) =
     GiveRejectionReasonUnknownGoal ->
       [ indent
           "There is no such goal in this load. Check the goal IDs in the \
-          \result that issued the load ID."
+          \result that issued the load ID." -- TODO(jackson)
       ]
+    GiveRejectionReasonRepeatedGoal ->
+      [ indent
+          "This goal appears earlier in the same request. Each goal may \
+          \appear at most once." -- TODO(jackson)
+      ]
+    GiveRejectionReasonBlankExpression ->
+      [indent "The expression is blank. Give an Agda expression to write."]
     GiveRejectionReasonError _ failure ->
       indent (errorMessage failure)
         : section "Warnings:" (map renderWarning $ errorWarnings failure)

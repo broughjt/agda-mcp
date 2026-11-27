@@ -9,14 +9,19 @@ module AgdaMCP.Tools (
   ToolM,
   newToolState,
   load,
+  give,
 ) where
 
 import Control.Exception (Exception, throwIO)
+import Control.Monad (when)
+import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
-import Control.Monad.State (StateT (..), gets, modify)
+import Control.Monad.State (StateT (..), evalStateT, gets, lift, modify)
+import Data.Foldable (toList, traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import System.Random.Stateful (globalStdGen, uniformRM)
 
@@ -26,26 +31,47 @@ import AgdaMCP.Interaction (
   newInteractionState,
  )
 import AgdaMCP.Interaction.Commands.Context qualified as Context
+import AgdaMCP.Interaction.Commands.Give qualified as Interaction.Give
 import AgdaMCP.Interaction.Commands.Load qualified as Interaction.Load
+import AgdaMCP.Interaction.Commands.Refine qualified as Interaction.Refine
 import AgdaMCP.Interaction.Source (SourceHash)
 import AgdaMCP.Model (
   ContextEntry,
+  GiveAction (..),
+  GiveError (..),
   Goal (..),
   GoalError,
   GoalId,
   MetasReport (..),
   NoLoadedFile (..),
   Normalization (..),
+  Span,
  )
 import AgdaMCP.Protocol.Tools (
   CounterGetRequest (..),
   CounterGetResponse (..),
   CounterIncrementRequest (..),
   CounterIncrementResponse (..),
+  GiveEdit (..),
+  GiveEditKind (..),
+  GiveItem (..),
+  GiveItemAction (..),
+  GiveRejection (..),
+  GiveRejectionReason (..),
+  GiveRequest (..),
+  GiveResponse (..),
   LoadId (..),
   LoadReport (..),
   LoadRequest (..),
   LoadResponse (..),
+  SnapshotRefusal (..),
+ )
+import AgdaMCP.Tools.Source (
+  SourceRefusal (..),
+  SourceUnwritable (..),
+  checkHole,
+  commitEdits,
+  readChecked,
  )
 
 data ToolState = ToolState
@@ -134,6 +160,127 @@ load (LoadRequest path arguments) = do
         , toolLoadsIssued = issued
         }
     pure loadId
+
+give :: GiveRequest -> ToolM GiveResponse
+give (GiveRequest loadId items) = do
+  checked <- checkedSnapshot loadId
+  case checked of
+    Left refusal -> pure $ GiveResponseRefused refusal
+    Right (snapshot, original) -> do
+      -- The items run on a copy of the snapshot's state, which is discarded, so
+      -- a rejected batch leaves the snapshot as it was.
+      outcome <-
+        liftIO $
+          -- TODO: Should we write a version of liftInteraction that discards the
+          -- state update?
+          evalStateT
+            ( runExceptT $
+                (liftEither $ traverse_ validateItem indexedItems)
+                  *> traverse runItem indexedItems
+            )
+            (snapshotInteractionState snapshot)
+      case outcome of
+        Left rejection -> pure $ GiveResponseRejected rejection
+        Right edits -> do
+          -- The hash matched, so the text on disk is the text Agda checked, and
+          -- the span of a goal from the load is a hole in it.
+          --
+          -- It is possible to get a @SpliceViolation@ from @checkHole@ through
+          -- @spliceEdits@ if an agent guesses the goal ID that will be produced
+          -- by an earlier refine in the batch and then gives into it later in
+          -- the batch. The range for the guessed hole will not match a hole in
+          -- the original text, causing @spliceEdits@ to throw. We check for
+          -- this case in @validateItem@ below.
+          liftIO $
+            either throwIO pure $
+              traverse_ (checkHole original . giveEditSpan) edits
+          written <-
+            liftIO $
+              commitEdits (snapshotPath snapshot) original $
+                map (\edit -> (giveEditSpan edit, giveEditText edit)) edits
+          case written of
+            Left unwritable ->
+              pure $ GiveResponseWriteFailed $ sourceUnwritableMessage unwritable
+            Right () -> do
+              modify $ \state ->
+                state {toolSnapshots = Map.delete loadId $ toolSnapshots state}
+              GiveResponseApplied edits
+                <$> load
+                  (LoadRequest (snapshotPath snapshot) (snapshotArguments snapshot))
+ where
+  indexedItems :: [(Int, GiveItem)]
+  indexedItems = zip [0 ..] $ toList items
+
+  -- Agda's give does nothing with a blank expression, and it accepts a second
+  -- give into a goal that an earlier item solved, so we make sure to reject
+  -- both before any item runs.
+  validateItem :: (Int, GiveItem) -> Either GiveRejection ()
+  validateItem (index, GiveItem goalId' _ expression) = do
+    when (Text.null $ Text.strip expression) $
+      Left $
+        rejectionAt index goalId' GiveRejectionReasonBlankExpression
+    when (goalId' `elem` map giveItemGoalId (take index $ toList items)) $
+      Left $
+        rejectionAt index goalId' GiveRejectionReasonRepeatedGoal
+
+  runItem :: (Int, GiveItem) -> ExceptT GiveRejection InteractionM GiveEdit
+  runItem (index, GiveItem goalId' action expression) = do
+    response <- lift $ case action of
+      GiveItemActionGive ->
+        Interaction.Give.give
+          Interaction.Give.Request
+            { Interaction.Give.requestForce = False
+            , Interaction.Give.requestGoalId = goalId'
+            , Interaction.Give.requestExpression = expression
+            }
+      GiveItemActionRefine ->
+        Interaction.Refine.refine
+          Interaction.Refine.Request
+            { Interaction.Refine.requestGoalId = goalId'
+            , Interaction.Refine.requestExpression = expression
+            }
+    case response of
+      Left NoLoadedFile -> liftIO $ throwIO LoadedFileMissing
+      Right (Left (GiveUnknownId unknownId)) ->
+        throwError $ rejectionAt index unknownId GiveRejectionReasonUnknownGoal
+      Right (Left (GiveFailed hole failure)) ->
+        throwError $
+          rejectionAt index goalId' $
+            GiveRejectionReasonError hole failure
+      Right (Right (hole, giveAction)) ->
+        pure $ toEdit goalId' expression hole giveAction
+
+  rejectionAt :: Int -> GoalId -> GiveRejectionReason -> GiveRejection
+  rejectionAt index rejectedGoalId reason =
+    GiveRejection
+      { giveRejectionGoalId = rejectedGoalId
+      , giveRejectionItemIndex = index
+      , giveRejectionItemCount = length items
+      , giveRejectionReason = reason
+      }
+
+  toEdit :: GoalId -> Text -> Span -> GiveAction -> GiveEdit
+  toEdit goalId' expression hole (GiveVerbatim False) =
+    GiveEdit goalId' hole expression GiveEditKindVerbatim
+  toEdit goalId' expression hole (GiveVerbatim True) =
+    GiveEdit goalId' hole ("(" <> expression <> ")") GiveEditKindParentheses
+  toEdit goalId' _ hole (GiveComputed computed) =
+    GiveEdit goalId' hole computed GiveEditKindComputed
+
+checkedSnapshot :: LoadId -> ToolM (Either SnapshotRefusal (Snapshot, Text))
+checkedSnapshot loadId = do
+  found <- gets $ Map.lookup loadId . toolSnapshots
+  case found of
+    Nothing -> pure $ Left SnapshotRefusalUnknownLoadId
+    Just snapshot -> do
+      source <-
+        liftIO $
+          readChecked (snapshotPath snapshot) (snapshotSourceHash snapshot)
+      pure $ case source of
+        Left (RefusalUnreadable message) ->
+          Left $ SnapshotRefusalSourceUnreadable message
+        Left RefusalChanged -> Left SnapshotRefusalSourceChanged
+        Right text -> Right (snapshot, text)
 
 liftInteraction :: InteractionM a -> ToolM a
 liftInteraction action = StateT $ \state -> do
