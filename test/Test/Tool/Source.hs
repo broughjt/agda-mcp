@@ -11,7 +11,7 @@ import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 
 import AgdaMCP.Interaction.Source (Source (..), readSource)
 import AgdaMCP.Model (Position (..), Span (..))
-import AgdaMCP.Source (
+import AgdaMCP.Tools.Source (
   SpliceViolation (..),
   checkClauseSpan,
   checkHole,
