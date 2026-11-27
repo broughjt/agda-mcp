@@ -76,6 +76,7 @@ library tools
     AgdaMCP.Tools
   build-depends:
       agda-mcp:interaction,
+      agda-mcp:model,
       agda-mcp:protocol-tools,
       base >= 4.18 && < 5,
       containers,
