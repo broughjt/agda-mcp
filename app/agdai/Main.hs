@@ -241,8 +241,17 @@ invocationParser =
         "Load an Agda source file." -- TODO(jackson)
         ( fmap Load $
             LoadRequest
-              <$> strArgument (metavar "PATH")
-              <*> many (strArgument $ metavar "AGDA_ARGUMENTS...")
+              <$> strArgument
+                ( metavar "PATH"
+                    -- TODO: take this from LoadRequest's documentation once agdai's help is designed
+                    <> help "The Agda source file to load."
+                )
+              <*> many
+                ( strArgument $
+                    metavar "AGDA_ARGUMENTS..."
+                      -- TODO: take this from LoadRequest's documentation once agdai's help is designed
+                      <> help "Agda command-line arguments for this load."
+                )
         )
       <> subcommand
         "status"
