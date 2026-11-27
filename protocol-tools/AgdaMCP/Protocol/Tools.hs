@@ -84,7 +84,7 @@ data LoadReport = LoadReport
   deriving (Eq, Show)
 
 newtype LoadId = LoadId Text
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 instance HasCodec CounterGetRequest where
   codec = object "CounterGetRequest" $ pure CounterGetRequest

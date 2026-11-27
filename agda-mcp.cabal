@@ -75,8 +75,12 @@ library tools
   exposed-modules:
     AgdaMCP.Tools
   build-depends:
+      agda-mcp:interaction,
       agda-mcp:protocol-tools,
-      base >= 4.18 && < 5
+      base >= 4.18 && < 5,
+      containers,
+      mtl,
+      text
   default-language: GHC2021
   ghc-options:
       -Wall
