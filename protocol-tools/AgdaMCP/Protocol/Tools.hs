@@ -11,6 +11,7 @@ module AgdaMCP.Protocol.Tools (
   LoadId (..),
   renderCounterGetResponse,
   renderCounterIncrementResponse,
+  renderLoadResponse,
   renderSpan,
   renderShape,
   renderContextEntry,
@@ -332,6 +333,68 @@ renderCounterIncrementResponse = renderCounter . newCount
 renderCounter :: Int -> Text
 renderCounter value =
   "The counter is at " <> Text.pack (show value) <> "."
+
+renderLoadResponse :: LoadResponse -> Text
+renderLoadResponse (LoadResponseOk report) =
+  blocks $
+    [ Text.intercalate
+        "\n"
+        [ verb <> countGoals (length $ loadReportGoals report)
+        , "Load ID: " <> loadId
+        , "File: " <> Text.pack (loadReportPath report)
+        ]
+    ]
+      <> map (uncurry renderGoal) (loadReportGoals report)
+      <> section
+        "Unsolved metavariables:"
+        (map renderHiddenMetavariable $ loadReportHiddenMetavariables report)
+      <> section "Warnings:" (map renderWarning $ loadReportWarnings report)
+      <> section
+        "Non-fatal errors:"
+        (map renderNonFatalError $ loadReportNonFatalErrors report)
+ where
+  LoadId loadId = loadReportId report
+  -- Non-fatal errors change the verb, but metavariable and warning sections do
+  -- not alter what "succeeded" means.
+  verb
+    | null (loadReportNonFatalErrors report) = "Load succeeded: "
+    | otherwise = "Load succeeded with errors: "
+renderLoadResponse (LoadResponseError failure) =
+  blocks $
+    ["Load failed:", indent $ errorMessage failure]
+      <> section "Warnings:" (map renderWarning $ errorWarnings failure)
+renderLoadResponse LoadResponseStale =
+  "Load did not finish: the file changed on disk while it was being checked. \
+  \Load it again."
+
+countGoals :: Int -> Text
+countGoals 0 = "no goals"
+countGoals 1 = "1 goal"
+countGoals n = Text.pack (show n) <> " goals"
+
+renderGoal :: Goal -> [ContextEntry] -> Text
+renderGoal goal entries =
+  Text.intercalate "\n" $
+    renderGoalId (goalId goal)
+      <> " at "
+      <> renderSpan (goalSpan goal)
+      -- We reverse context entries so they are listed innermost-first.
+      : map (indent . renderContextEntry) (reverse entries)
+        <> [indent $ "⊢ " <> renderShape (goalShape goal)]
+
+renderHiddenMetavariable :: HiddenMetavariable -> Text
+renderHiddenMetavariable metavariable =
+  indent $
+    hiddenMetavariableName metavariable
+      <> maybe "" ((" at " <>) . renderSpan) (hiddenMetavariableSpan metavariable)
+      <> " : "
+      <> renderShape (hiddenMetavariableShape metavariable)
+
+renderNonFatalError :: NonFatalError -> Text
+renderNonFatalError (NonFatalError (_, message)) =
+  -- Like warnings, the structural location beside the message is not rendered:
+  -- the message embeds its own location.
+  indent message
 
 -- Rendering
 
