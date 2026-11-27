@@ -9,6 +9,7 @@ module AgdaMCP.Protocol.Client (
   counterGet,
   counterIncrement,
   load,
+  give,
 ) where
 
 import Autodocodec (HasCodec, parseJSONViaCodec, toJSONViaCodec)
@@ -42,6 +43,8 @@ import AgdaMCP.Protocol (
   CounterGetResponse,
   CounterIncrementRequest,
   CounterIncrementResponse,
+  GiveRequest,
+  GiveResponse,
   LoadRequest,
   LoadResponse,
   Method (..),
@@ -88,6 +91,9 @@ counterIncrement connection = call connection CounterIncrement
 
 load :: Handle -> LoadRequest -> IO LoadResponse
 load connection = call connection Load
+
+give :: Handle -> GiveRequest -> IO GiveResponse
+give connection = call connection Give
 
 call ::
   (HasCodec request, HasCodec response) =>

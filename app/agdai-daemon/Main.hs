@@ -130,6 +130,7 @@ handler daemon method request = case method of
   CounterGet -> pure $ Tools.counterGet request
   CounterIncrement -> pure $ Tools.counterIncrement request
   Load -> runTool $ Tools.load request
+  Give -> runTool $ Tools.give request
  where
   -- A tool call that throws leaves the state as it was before the call.
   runTool :: Tools.ToolM a -> IO a
@@ -247,6 +248,7 @@ idleShutdown timeout = do
   doesCount CounterGet = True
   doesCount CounterIncrement = True
   doesCount Load = True
+  doesCount Give = True
 
 -- Helpers
 

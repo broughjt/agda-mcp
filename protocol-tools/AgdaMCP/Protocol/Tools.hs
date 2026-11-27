@@ -22,6 +22,7 @@ module AgdaMCP.Protocol.Tools (
   renderCounterIncrementResponse,
   renderLoadResponse,
   renderLoadId,
+  parseLoadId,
   renderGiveResponse,
   renderSpan,
   renderShape,
@@ -255,17 +256,17 @@ loadReportCodec =
       .= loadReportNonFatalErrors
 
 loadIdCodec :: JSONCodec LoadId
-loadIdCodec = bimapCodec parse renderLoadId textCodec
- where
-  parse :: Text -> Either String LoadId
-  parse text =
-    case Text.splitOn "-" text of
-      [nonce, count]
-        | Right (nonce', "") <- Text.Read.hexadecimal nonce
-        , Right (count', "") <- Text.Read.decimal count ->
-            Right $ LoadId nonce' count'
-      _ ->
-        Left $ "expected a load ID such as \"a41f3c-12\", but got " <> show text
+loadIdCodec = bimapCodec parseLoadId renderLoadId textCodec
+
+parseLoadId :: Text -> Either String LoadId
+parseLoadId text =
+  case Text.splitOn "-" text of
+    [nonce, count]
+      | Right (nonce', "") <- Text.Read.hexadecimal nonce
+      , Right (count', "") <- Text.Read.decimal count ->
+          Right $ LoadId nonce' count'
+    _ ->
+      Left $ "expected a load ID such as \"a41f3c-12\", but got " <> show text
 
 snapshotRefusalCodec :: JSONCodec SnapshotRefusal
 snapshotRefusalCodec =
