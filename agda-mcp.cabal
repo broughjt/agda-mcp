@@ -81,6 +81,7 @@ library tools
       base >= 4.18 && < 5,
       containers,
       mtl,
+      random,
       text
   default-language: GHC2021
   ghc-options:

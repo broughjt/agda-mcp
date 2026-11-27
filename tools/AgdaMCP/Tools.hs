@@ -19,6 +19,8 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
+import System.Random (randomRIO)
+import Text.Printf (printf)
 
 import AgdaMCP.Interaction (
   InteractionM,
@@ -51,6 +53,7 @@ import AgdaMCP.Protocol.Tools (
 data ToolState = ToolState
   { toolInteractionState :: InteractionState
   , toolSnapshots :: Map LoadId Snapshot
+  , toolNonce :: Text
   , toolLoadsIssued :: Natural
   }
 
@@ -64,8 +67,12 @@ data Snapshot = Snapshot
 type ToolM = StateT ToolState IO
 
 newToolState :: [Text] -> IO (Either Text ToolState)
-newToolState arguments =
-  fmap (\state -> ToolState state Map.empty 0) <$> newInteractionState arguments
+newToolState arguments = do
+  -- Having a nonce prevents load IDs from other daemons from accidentally
+  -- referencing snapshots from this daemon.
+  nonce <- randomRIO (0, 0xffffff :: Int)
+  fmap (\state -> ToolState state Map.empty (Text.pack $ printf "%06x" nonce) 0)
+    <$> newInteractionState arguments
 
 load :: LoadRequest -> ToolM LoadResponse
 load (LoadRequest path arguments) = do
@@ -112,7 +119,8 @@ load (LoadRequest path arguments) = do
   issueLoadId :: Interaction.Load.LoadedFile -> ToolM LoadId
   issueLoadId file = do
     issued <- gets $ (1 +) . toolLoadsIssued
-    let loadId = LoadId $ "L" <> Text.pack (show issued)
+    nonce <- gets toolNonce
+    let loadId = LoadId $ nonce <> "-" <> Text.pack (show issued)
     modify $ \state ->
       state
         { toolSnapshots =
