@@ -67,9 +67,11 @@ import System.IO (
 import AgdaMCP.Protocol.Tools (
   CounterGetRequest,
   CounterIncrementRequest,
+  GiveRequest,
   LoadRequest,
   renderCounterGetResponse,
   renderCounterIncrementResponse,
+  renderGiveResponse,
   renderLoadResponse,
  )
 import AgdaMCP.Tools qualified as Tools
@@ -150,6 +152,10 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
           "load"
           "Load and type-check an Agda source file."
           (codecSchema @LoadRequest)
+      , mkToolDefinition
+          "give"
+          "Fill goals of a loaded Agda file by writing expressions into them. The gives are all-or-nothing and run in order. If one is rejected, no edits are written and the load ID stays valid. If all are accepted, the file is rewritten and reloaded, and the reload issues a new load ID with fresh goal IDs." -- TODO(jackson)
+          (codecSchema @GiveRequest)
       ]
 
   callTool :: ToolCallHandler
@@ -158,6 +164,7 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
     "counter-increment" ->
       call (pure . Tools.counterIncrement) renderCounterIncrementResponse
     "load" -> call (runTool . Tools.load) renderLoadResponse
+    "give" -> call (runTool . Tools.give) renderGiveResponse
     _ -> pure $ Left $ UnknownTool name
    where
     call ::
