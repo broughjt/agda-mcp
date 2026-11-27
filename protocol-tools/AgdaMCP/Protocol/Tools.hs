@@ -22,6 +22,7 @@ module AgdaMCP.Protocol.Tools (
   renderCounterIncrementResponse,
   renderLoadResponse,
   renderLoadId,
+  renderGiveResponse,
   renderSpan,
   renderShape,
   renderContextEntry,
@@ -29,9 +30,6 @@ module AgdaMCP.Protocol.Tools (
   renderGoalId,
   renderUnknownGoal,
   renderAgdaError,
-  renderFileChanged,
-  renderSourceUnreadable,
-  renderWriteFailed,
   renderReadOnlyTimeout,
   renderEditingTimeout,
   blocks,
@@ -658,6 +656,70 @@ renderNonFatalError (NonFatalError (_, message)) =
   -- the message embeds its own location.
   indent message
 
+renderSnapshotRefusal :: SnapshotRefusal -> Text
+renderSnapshotRefusal SnapshotRefusalUnknownLoadId =
+  "Unknown load ID. The server that issued it may have restarted, or a give \
+  \may have replaced that load. Load the file again, then use the load ID and \
+  \goal IDs from that load result."
+renderSnapshotRefusal SnapshotRefusalSourceChanged =
+  "The file on disk no longer matches the source Agda checked. Load the file \
+  \again, then use the load ID and goal IDs from that load result."
+renderSnapshotRefusal (SnapshotRefusalSourceUnreadable message) =
+  blocks
+    [ "Could not read the file to check it still matches the source Agda \
+      \checked. Load the file again once it is readable, then use the load ID \
+      \and goal IDs from that load result."
+    , indent message
+    ]
+
+renderGiveResponse :: GiveResponse -> Text
+renderGiveResponse (GiveResponseRefused refusal) = renderSnapshotRefusal refusal
+renderGiveResponse (GiveResponseRejected rejection) =
+  blocks $ header : reason
+ where
+  header =
+    "Rejected at "
+      <> renderGoalId (giveRejectionGoalId rejection)
+      <> position
+      <> ". No edits were written, and the load ID and its goal IDs are still \
+         \valid."
+  position
+    | giveRejectionItemCount rejection == 1 = ""
+    | otherwise =
+        " (item "
+          <> Text.pack (show $ giveRejectionItemIndex rejection + 1)
+          <> " of "
+          <> Text.pack (show $ giveRejectionItemCount rejection)
+          <> ")"
+  reason = case giveRejectionReason rejection of
+    GiveRejectionReasonUnknownGoal ->
+      [ indent
+          "There is no such goal in this load. Check the goal IDs in the \
+          \result that issued the load ID."
+      ]
+    GiveRejectionReasonError _ failure ->
+      indent (errorMessage failure)
+        : section "Warnings:" (map renderWarning $ errorWarnings failure)
+renderGiveResponse (GiveResponseWriteFailed message) =
+  blocks
+    [ "Could not write the file, so it was not modified. The load ID and its \
+      \goal IDs are still valid."
+    , indent message
+    ]
+renderGiveResponse (GiveResponseApplied edits reload) =
+  blocks $
+    section
+      ( "Applied "
+          <> Text.pack (show $ length edits)
+          <> if length edits == 1 then " edit:" else " edits:"
+      )
+      (map renderEdit edits)
+      <> [renderLoadResponse reload]
+ where
+  renderEdit :: GiveEdit -> Text
+  renderEdit edit =
+    indent $ renderGoalId (giveEditGoalId edit) <> " = " <> giveEditText edit
+
 -- Rendering
 
 {- | Either "n:a-b" if the start and end lines are the same, or "n:a-m:b"
@@ -732,30 +794,6 @@ renderAgdaError headline e =
   blocks $
     [headline, indent $ errorMessage e]
       <> section "Warnings:" (map renderWarning $ errorWarnings e)
-
-renderFileChanged :: Text
-renderFileChanged =
-  "The file on disk no longer matches the source Agda checked, so no edits \
-  \were written. It has been reloaded below; goal IDs from the earlier load \
-  \are no longer valid."
-
-renderSourceUnreadable :: Text -> Text
-renderSourceUnreadable message =
-  blocks
-    [ "Could not read the file to check it still matches the source Agda \
-      \checked, so no edits were written. It has been reloaded below, and \
-      \goal IDs from the earlier load are no longer valid."
-    , indent message
-    ]
-
-renderWriteFailed :: Text -> Text
-renderWriteFailed message =
-  blocks
-    [ "Could not write the file, so it was not modified. It has been \
-      \reloaded below, and goal IDs from the earlier load are no longer \
-      \valid."
-    , indent message
-    ]
 
 renderReadOnlyTimeout :: Int -> Text
 renderReadOnlyTimeout seconds =
