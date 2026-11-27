@@ -28,6 +28,7 @@ import Crypto.Hash.SHA256 qualified as SHA256
 import Data.Aeson.Text (encodeToLazyText)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -58,10 +59,13 @@ import Network.Socket (
 import Options.Applicative (
   Parser,
   ParserInfo,
+  argument,
   auto,
   command,
+  eitherReader,
   execParser,
   failureCode,
+  flag,
   fullDesc,
   header,
   help,
@@ -119,15 +123,21 @@ import Text.Printf (printf)
 
 import JSONRPC (JSONRPCErrorInfo (JSONRPCErrorInfo))
 
+import AgdaMCP.Model (GoalId (..))
 import AgdaMCP.Protocol (
   CounterGetRequest (..),
   CounterIncrementRequest (..),
+  GiveItem (..),
+  GiveItemAction (..),
+  GiveRequest (..),
   LoadRequest (..),
   StatusRequest (..),
   StatusResponse (..),
   StopRequest (..),
+  parseLoadId,
   renderCounterGetResponse,
   renderCounterIncrementResponse,
+  renderGiveResponse,
   renderLoadResponse,
  )
 import AgdaMCP.Protocol.Client qualified as Client
@@ -190,6 +200,9 @@ runCommand (Invocation json verb) = do
       path <- makeAbsolute $ loadPath request
       (,Success) . render renderLoadResponse json
         <$> withDaemon daemon (flip Client.load request {loadPath = path})
+    Give request ->
+      (,Success) . render renderGiveResponse json
+        <$> withDaemon daemon (flip Client.give request)
     Status -> do
       status <-
         StatusOutput root . fmap statusPid
@@ -215,6 +228,7 @@ data Command
   = CounterGet
   | CounterIncrement Int
   | Load LoadRequest
+  | Give GiveRequest
   | Status
   | Stop
   deriving (Eq, Show)
@@ -259,6 +273,40 @@ invocationParser =
                     metavar "AGDA_ARGUMENTS..."
                       -- TODO: take this from LoadRequest's documentation once agdai's help is designed
                       <> help "Agda command-line arguments for this load."
+                )
+        )
+      <> subcommand
+        "give"
+        "Fill a goal with an expression." -- TODO(jackson)
+        ( fmap Give $
+            GiveRequest
+              <$> argument
+                (eitherReader $ parseLoadId . Text.pack)
+                ( metavar "LOAD_ID"
+                    -- TODO: take this from GiveRequest's documentation once agdai's help is designed
+                    <> help "The load whose goal to fill."
+                )
+              <*> fmap
+                (:| [])
+                ( GiveItem
+                    <$> argument
+                      (GoalId <$> auto)
+                      ( metavar "GOAL"
+                          -- TODO: take this from GiveRequest's documentation once agdai's help is designed
+                          <> help "The goal to fill."
+                      )
+                    <*> flag
+                      GiveItemActionGive
+                      GiveItemActionRefine
+                      ( long "refine"
+                          -- TODO: take this from GiveRequest's documentation once agdai's help is designed
+                          <> help "Refine the goal with the expression instead of giving it."
+                      )
+                    <*> strArgument
+                      ( metavar "EXPRESSION"
+                          -- TODO: take this from GiveRequest's documentation once agdai's help is designed
+                          <> help "The Agda expression to write into the goal."
+                      )
                 )
         )
       <> subcommand

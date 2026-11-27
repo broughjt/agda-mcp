@@ -201,6 +201,7 @@ executable agdai
   hs-source-dirs: app/agdai
   build-depends:
       aeson,
+      agda-mcp:model,
       agda-mcp:protocol,
       agda-mcp:protocol-client,
       autodocodec,
