@@ -10,15 +10,17 @@ import Autodocodec.Schema (
   ObjectSchema (..),
   jsonSchemaViaCodec,
  )
+import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
 import Control.Exception (Exception, catch, throwIO)
+import Control.Monad.State (runStateT)
 import Data.Aeson (Object, ToJSON, Value (Object, String), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
-import Data.Functor (void)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
+import Data.Tuple (swap)
 import GHC.IO.Encoding (
   setFileSystemEncoding,
   setForeignEncoding,
@@ -62,13 +64,13 @@ import System.IO (
   stdout,
  )
 
-import AgdaMCP.Interaction (newInteractionState)
 import AgdaMCP.Protocol.Tools (
   CounterGetRequest,
   CounterIncrementRequest,
   LoadRequest,
   renderCounterGetResponse,
   renderCounterIncrementResponse,
+  renderLoadResponse,
  )
 import AgdaMCP.Tools qualified as Tools
 
@@ -92,13 +94,11 @@ main = do
 
 run :: [String] -> IO ()
 run agdaArguments = do
-  -- TODO (later): Placeholder for when we'll actually need the
-  -- interaction-layer state
-  void $
-    newInteractionState (map Text.pack agdaArguments)
+  toolState <-
+    Tools.newToolState (map Text.pack agdaArguments)
       >>= either (throwIO . StartupError) pure
-
-  runMcpServerStdio serverInfo handlers
+      >>= newMVar
+  runMcpServerStdio serverInfo $ handlers toolState
 
 -- Command line parsing
 
@@ -132,8 +132,8 @@ serverInfo =
 instructions :: Text
 instructions = "Check out this sweet counter MCP server."
 
-handlers :: McpServerHandlers
-handlers = noHandlers {tools = Just (listTools, callTool)}
+handlers :: MVar Tools.ToolState -> McpServerHandlers
+handlers toolState = noHandlers {tools = Just (listTools, callTool)}
  where
   listTools :: ToolListHandler
   listTools _ =
@@ -157,6 +157,7 @@ handlers = noHandlers {tools = Just (listTools, callTool)}
     "counter-get" -> call (pure . Tools.counterGet) renderCounterGetResponse
     "counter-increment" ->
       call (pure . Tools.counterIncrement) renderCounterIncrementResponse
+    "load" -> call (runTool . Tools.load) renderLoadResponse
     _ -> pure $ Left $ UnknownTool name
    where
     call ::
@@ -176,6 +177,11 @@ handlers = noHandlers {tools = Just (listTools, callTool)}
           -- if that is resolved so that the model sees the text.
           Right . Complete . toolResult . (: []) . ContentText . renderText
             <$> tool request
+
+  -- The state is held by the current tool call, so that only one runs at a
+  -- time, and a call that throws leaves the state as it was before the call.
+  runTool :: Tools.ToolM a -> IO a
+  runTool action = modifyMVar toolState $ fmap swap . runStateT action
 
 -- Schema conversion
 
