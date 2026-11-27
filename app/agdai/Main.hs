@@ -87,6 +87,7 @@ import System.Directory (
   getModificationTime,
   getXdgDirectory,
   listDirectory,
+  makeAbsolute,
   removeFile,
  )
 import System.Environment (lookupEnv)
@@ -127,6 +128,7 @@ import AgdaMCP.Protocol (
   StopRequest (..),
   renderCounterGetResponse,
   renderCounterIncrementResponse,
+  renderLoadResponse,
  )
 import AgdaMCP.Protocol.Client qualified as Client
 import Data.Bool (bool)
@@ -181,7 +183,13 @@ runCommand (Invocation json verb) = do
     CounterIncrement by ->
       (,Success) . render renderCounterIncrementResponse json
         <$> withDaemon daemon (flip Client.counterIncrement $ CounterIncrementRequest by)
-    Load _ -> error "not implemented"
+    Load request -> do
+      -- Our current working directory and the daemon's working directory are
+      -- not going to be the same, so we need to make relative paths absolute to
+      -- avoid basing relative paths from the wrong directory.
+      path <- makeAbsolute $ loadPath request
+      (,Success) . render renderLoadResponse json
+        <$> withDaemon daemon (flip Client.load request {loadPath = path})
     Status -> do
       status <-
         StatusOutput root . fmap statusPid
