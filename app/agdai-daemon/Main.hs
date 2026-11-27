@@ -7,7 +7,9 @@ import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (race_)
 import Control.Concurrent.MVar (
   MVar,
+  modifyMVar,
   newEmptyMVar,
+  newMVar,
   takeMVar,
   tryPutMVar,
  )
@@ -28,10 +30,12 @@ import Control.Exception (
   throwIO,
   try,
  )
-import Control.Monad (guard, void)
+import Control.Monad (guard)
+import Control.Monad.State (runStateT)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
+import Data.Tuple (swap)
 import GHC.Clock (getMonotonicTime)
 import GHC.IO.Encoding (
   setFileSystemEncoding,
@@ -76,7 +80,6 @@ import System.IO (
 import System.IO.Error (isDoesNotExistError)
 import System.Posix.Process (getProcessID)
 
-import AgdaMCP.Interaction (newInteractionState)
 import AgdaMCP.Protocol (
   Method (..),
   StatusResponse (..),
@@ -103,12 +106,10 @@ main = do
 run :: Options -> IO ()
 run options = do
   (listener, path) <- inheritListener
-  -- TODO (later): Placeholder for when we'll actually need the
-  -- interaction-layer state
-  void $
-    newInteractionState (map Text.pack $ optionsAgdaArguments options)
+  toolState <-
+    Tools.newToolState (map Text.pack $ optionsAgdaArguments options)
       >>= either (throwIO . StartupError) pure
-  daemon <- newDaemon $ optionsRoot options
+  daemon <- newDaemon (optionsRoot options) toolState
   (Layer idle, waitIdle) <- idleShutdown idleTimeout
   Server.serve
     listener
@@ -128,6 +129,12 @@ handler daemon method request = case method of
         }
   CounterGet -> pure $ Tools.counterGet request
   CounterIncrement -> pure $ Tools.counterIncrement request
+  Load -> runTool $ Tools.load request
+ where
+  -- A tool call that throws leaves the state as it was before the call.
+  runTool :: Tools.ToolM a -> IO a
+  runTool action =
+    modifyMVar (daemonToolState daemon) $ fmap swap . runStateT action
 
 -- Command line parsing
 
@@ -184,10 +191,12 @@ data Daemon = Daemon
   { daemonRoot :: FilePath
   , daemonStop :: MVar ()
   -- ^ Signal to shut down.
+  , daemonToolState :: MVar Tools.ToolState
+  -- ^ Held by the current tool call, so that only one runs at a time.
   }
 
-newDaemon :: FilePath -> IO Daemon
-newDaemon root = Daemon root <$> newEmptyMVar
+newDaemon :: FilePath -> Tools.ToolState -> IO Daemon
+newDaemon root toolState = Daemon root <$> newEmptyMVar <*> newMVar toolState
 
 -- Idle shutdown
 
@@ -237,6 +246,7 @@ idleShutdown timeout = do
   doesCount Status = False
   doesCount CounterGet = True
   doesCount CounterIncrement = True
+  doesCount Load = True
 
 -- Helpers
 

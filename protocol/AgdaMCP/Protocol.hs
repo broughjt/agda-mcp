@@ -20,6 +20,7 @@ module AgdaMCP.Protocol (
   LoadId (..),
   renderCounterGetResponse,
   renderCounterIncrementResponse,
+  renderLoadResponse,
 ) where
 
 import Autodocodec (
@@ -41,6 +42,7 @@ import AgdaMCP.Protocol.Tools (
   LoadResponse (..),
   renderCounterGetResponse,
   renderCounterIncrementResponse,
+  renderLoadResponse,
  )
 
 data Method request response where
@@ -48,12 +50,14 @@ data Method request response where
   Status :: Method StatusRequest StatusResponse
   CounterGet :: Method CounterGetRequest CounterGetResponse
   CounterIncrement :: Method CounterIncrementRequest CounterIncrementResponse
+  Load :: Method LoadRequest LoadResponse
 
 methodName :: Method request response -> Text
 methodName Stop = "stop"
 methodName Status = "status"
 methodName CounterGet = "counter/get"
 methodName CounterIncrement = "counter/increment"
+methodName Load = "load"
 
 data SomeMethod where
   SomeMethod ::
@@ -67,6 +71,7 @@ methods =
   , SomeMethod Status
   , SomeMethod CounterGet
   , SomeMethod CounterIncrement
+  , SomeMethod Load
   ]
 
 data StopRequest = StopRequest
