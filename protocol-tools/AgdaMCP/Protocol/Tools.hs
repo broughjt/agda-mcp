@@ -312,25 +312,25 @@ instance HasCodec GiveRequest where
           .= giveLoadId
         <*> requiredFieldWith
           "gives"
-          (nonEmptyCodec item)
+          (nonEmptyCodec codec)
           "The goals to fill, in order." -- TODO(jackson)
           .= giveItems
-   where
-    item :: JSONCodec GiveItem
-    item =
-      object "GiveItem" $
-        GiveItem
-          <$> requiredFieldWith "goal" goalIdCodec "The goal to fill." -- TODO(jackson)
-            .= giveItemGoalId
-          <*> optionalFieldWithOmittedDefaultWith
-            "action"
-            action
-            GiveItemActionGive
-            "Whether to give the expression or refine the goal with it." -- TODO(jackson)
-            .= giveItemAction
-          <*> requiredField "expression" "The Agda expression to write into the goal." -- TODO(jackson)
-            .= giveItemExpression
 
+instance HasCodec GiveItem where
+  codec =
+    object "GiveItem" $
+      GiveItem
+        <$> requiredFieldWith "goal" goalIdCodec "The goal to fill." -- TODO(jackson)
+          .= giveItemGoalId
+        <*> optionalFieldWithOmittedDefaultWith
+          "action"
+          action
+          GiveItemActionGive
+          "Whether to give the expression or refine the goal with it." -- TODO(jackson)
+          .= giveItemAction
+        <*> requiredField "expression" "The Agda expression to write into the goal." -- TODO(jackson)
+          .= giveItemExpression
+   where
     action :: JSONCodec GiveItemAction
     action =
       stringConstCodec $

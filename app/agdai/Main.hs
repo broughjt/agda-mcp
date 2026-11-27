@@ -4,11 +4,14 @@ module Main (main) where
 
 import Autodocodec (
   HasCodec (..),
+  nonEmptyCodec,
   object,
+  parseJSONVia,
   requiredField,
   toJSONViaCodec,
   (.=),
  )
+import Control.Applicative ((<|>))
 import Control.Exception (
   Exception,
   Handler (..),
@@ -25,7 +28,9 @@ import Control.Exception (
  )
 import Control.Monad (guard, void, when)
 import Crypto.Hash.SHA256 qualified as SHA256
+import Data.Aeson (eitherDecodeStrict)
 import Data.Aeson.Text (encodeToLazyText)
+import Data.Aeson.Types (parseEither)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.List.NonEmpty (NonEmpty (..))
@@ -66,6 +71,7 @@ import Options.Applicative (
   execParser,
   failureCode,
   flag,
+  flag',
   fullDesc,
   header,
   help,
@@ -130,6 +136,7 @@ import AgdaMCP.Protocol (
   GiveItem (..),
   GiveItemAction (..),
   GiveRequest (..),
+  LoadId,
   LoadRequest (..),
   StatusRequest (..),
   StatusResponse (..),
@@ -200,9 +207,21 @@ runCommand (Invocation json verb) = do
       path <- makeAbsolute $ loadPath request
       (,Success) . render renderLoadResponse json
         <$> withDaemon daemon (flip Client.load request {loadPath = path})
-    Give request ->
-      (,Success) . render renderGiveResponse json
-        <$> withDaemon daemon (flip Client.give request)
+    Give loadId input -> do
+      items <- case input of
+        GiveInputItem item -> pure $ Right $ item :| []
+        GiveInputStdin ->
+          (>>= parseEither (parseJSONVia $ nonEmptyCodec codec)) . eitherDecodeStrict
+            <$> ByteString.getContents
+      case items of
+        Left message ->
+          pure
+            ( "the gives on standard input are not valid: " <> Text.pack message
+            , Usage
+            )
+        Right items' ->
+          (,Success) . render renderGiveResponse json
+            <$> withDaemon daemon (flip Client.give $ GiveRequest loadId items')
     Status -> do
       status <-
         StatusOutput root . fmap statusPid
@@ -228,9 +247,14 @@ data Command
   = CounterGet
   | CounterIncrement Int
   | Load LoadRequest
-  | Give GiveRequest
+  | Give LoadId GiveInput
   | Status
   | Stop
+  deriving (Eq, Show)
+
+data GiveInput
+  = GiveInputItem GiveItem
+  | GiveInputStdin
   deriving (Eq, Show)
 
 parserInformation :: ParserInfo Invocation
@@ -278,34 +302,40 @@ invocationParser =
       <> subcommand
         "give"
         "Fill a goal with an expression." -- TODO(jackson)
-        ( fmap Give $
-            GiveRequest
-              <$> argument
-                (eitherReader $ parseLoadId . Text.pack)
-                ( metavar "LOAD_ID"
-                    -- TODO: take this from GiveRequest's documentation once agdai's help is designed
-                    <> help "The load whose goal to fill."
-                )
-              <*> fmap
-                (:| [])
-                ( GiveItem
-                    <$> argument
-                      (GoalId <$> auto)
-                      ( metavar "GOAL"
-                          -- TODO: take this from GiveRequest's documentation once agdai's help is designed
-                          <> help "The goal to fill."
-                      )
-                    <*> flag
-                      GiveItemActionGive
-                      GiveItemActionRefine
-                      ( long "refine"
-                          -- TODO: take this from GiveRequest's documentation once agdai's help is designed
-                          <> help "Refine the goal with the expression instead of giving it."
-                      )
-                    <*> strArgument
-                      ( metavar "EXPRESSION"
-                          -- TODO: take this from GiveRequest's documentation once agdai's help is designed
-                          <> help "The Agda expression to write into the goal."
+        ( Give
+            <$> argument
+              (eitherReader $ parseLoadId . Text.pack)
+              ( metavar "LOAD_ID"
+                  -- TODO: take this from GiveRequest's documentation once agdai's help is designed
+                  <> help "The load whose goals to fill."
+              )
+            <*> ( flag'
+                    GiveInputStdin
+                    ( long "stdin"
+                        <> help
+                          "Read the goals to fill from standard input, as a JSON array of objects with a goal, an expression and an optional action." -- TODO(jackson)
+                    )
+                    <|> fmap
+                      GiveInputItem
+                      ( GiveItem
+                          <$> argument
+                            (GoalId <$> auto)
+                            ( metavar "GOAL"
+                                -- TODO: take this from GiveRequest's documentation once agdai's help is designed
+                                <> help "The goal to fill."
+                            )
+                          <*> flag
+                            GiveItemActionGive
+                            GiveItemActionRefine
+                            ( long "refine"
+                                -- TODO: take this from GiveRequest's documentation once agdai's help is designed
+                                <> help "Refine the goal with the expression instead of giving it."
+                            )
+                          <*> strArgument
+                            ( metavar "EXPRESSION"
+                                -- TODO: take this from GiveRequest's documentation once agdai's help is designed
+                                <> help "The Agda expression to write into the goal."
+                            )
                       )
                 )
         )
