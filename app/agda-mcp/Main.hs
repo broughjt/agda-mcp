@@ -10,14 +10,12 @@ import Autodocodec.Schema (
   ObjectSchema (..),
   jsonSchemaViaCodec,
  )
-import Control.Concurrent.MVar (MVar, newMVar, withMVar)
 import Control.Exception (Exception, catch, throwIO)
 import Data.Aeson (Object, ToJSON, Value (Object, String), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
 import Data.Functor (void)
-import Data.IORef (IORef, newIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
@@ -67,9 +65,7 @@ import System.IO (
 import AgdaMCP.Interaction (newInteractionState)
 import AgdaMCP.Protocol.Tools (
   CounterGetRequest,
-  CounterGetResponse,
   CounterIncrementRequest,
-  CounterIncrementResponse,
   LoadRequest,
   renderCounterGetResponse,
   renderCounterIncrementResponse,
@@ -102,8 +98,7 @@ run agdaArguments = do
     newInteractionState (map Text.pack agdaArguments)
       >>= either (throwIO . StartupError) pure
 
-  server <- newServer
-  runMcpServerStdio serverInfo $ handlers server
+  runMcpServerStdio serverInfo handlers
 
 -- Command line parsing
 
@@ -137,8 +132,8 @@ serverInfo =
 instructions :: Text
 instructions = "Check out this sweet counter MCP server."
 
-handlers :: Server -> McpServerHandlers
-handlers server = noHandlers {tools = Just (listTools, callTool)}
+handlers :: McpServerHandlers
+handlers = noHandlers {tools = Just (listTools, callTool)}
  where
   listTools :: ToolListHandler
   listTools _ =
@@ -159,8 +154,9 @@ handlers server = noHandlers {tools = Just (listTools, callTool)}
 
   callTool :: ToolCallHandler
   callTool _clientContext name arguments = case name of
-    "counter-get" -> call counterGet renderCounterGetResponse
-    "counter-increment" -> call counterIncrement renderCounterIncrementResponse
+    "counter-get" -> call (pure . Tools.counterGet) renderCounterGetResponse
+    "counter-increment" ->
+      call (pure . Tools.counterIncrement) renderCounterIncrementResponse
     _ -> pure $ Left $ UnknownTool name
    where
     call ::
@@ -179,28 +175,7 @@ handlers server = noHandlers {tools = Just (listTools, callTool)}
           -- https://github.com/anthropics/claude-code/issues/79944). Reconsider
           -- if that is resolved so that the model sees the text.
           Right . Complete . toolResult . (: []) . ContentText . renderText
-            <$> (withToolLock $ tool request)
-
-  counterGet :: CounterGetRequest -> IO CounterGetResponse
-  counterGet = Tools.counterGet $ serverCounter server
-
-  counterIncrement :: CounterIncrementRequest -> IO CounterIncrementResponse
-  counterIncrement = Tools.counterIncrement $ serverCounter server
-
-  withToolLock :: IO a -> IO a
-  withToolLock = withMVar (serverToolLock server) . const
-
--- TODO (later): Not the final state management: with load, the lock and the
--- state will probably become one MVar the tools run against.
-data Server = Server
-  { serverToolLock :: MVar ()
-  -- ^ Held by the one tool call that is running.
-  , serverCounter :: IORef Int
-  -- ^ Scaffolding: the counter stands in for the Agda tools.
-  }
-
-newServer :: IO Server
-newServer = Server <$> newMVar () <*> newIORef 0
+            <$> tool request
 
 -- Schema conversion
 

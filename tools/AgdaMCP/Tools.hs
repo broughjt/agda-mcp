@@ -14,7 +14,6 @@ module AgdaMCP.Tools (
 import Control.Exception (Exception, throwIO)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.State (StateT (..), gets, modify)
-import Data.IORef (IORef, atomicModifyIORef', readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -154,13 +153,8 @@ data LoadContextUnavailable = LoadContextUnavailable GoalId GoalError
 
 instance Exception LoadContextUnavailable
 
-counterGet :: IORef Int -> CounterGetRequest -> IO CounterGetResponse
-counterGet counter CounterGetRequest = CounterGetResponse <$> readIORef counter
+counterGet :: CounterGetRequest -> CounterGetResponse
+counterGet CounterGetRequest = CounterGetResponse 0
 
-counterIncrement ::
-  IORef Int -> CounterIncrementRequest -> IO CounterIncrementResponse
-counterIncrement counter request =
-  CounterIncrementResponse
-    <$> atomicModifyIORef'
-      counter
-      (\current -> let new = current + incrementBy request in (new, new))
+counterIncrement :: CounterIncrementRequest -> CounterIncrementResponse
+counterIncrement _ = CounterIncrementResponse 0

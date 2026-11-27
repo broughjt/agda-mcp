@@ -8,10 +8,8 @@ import Control.Concurrent.Async (race_)
 import Control.Concurrent.MVar (
   MVar,
   newEmptyMVar,
-  newMVar,
   takeMVar,
   tryPutMVar,
-  withMVar,
  )
 import Control.Concurrent.STM (
   atomically,
@@ -31,7 +29,6 @@ import Control.Exception (
   try,
  )
 import Control.Monad (guard, void)
-import Data.IORef (IORef, newIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
@@ -129,12 +126,8 @@ handler daemon method request = case method of
         { statusRoot = daemonRoot daemon
         , statusPid = fromIntegral pid
         }
-  CounterGet -> withToolLock $ Tools.counterGet (daemonCounter daemon) request
-  CounterIncrement ->
-    withToolLock $ Tools.counterIncrement (daemonCounter daemon) request
- where
-  withToolLock :: IO a -> IO a
-  withToolLock = withMVar (daemonToolLock daemon) . const
+  CounterGet -> pure $ Tools.counterGet request
+  CounterIncrement -> pure $ Tools.counterIncrement request
 
 -- Command line parsing
 
@@ -191,15 +184,10 @@ data Daemon = Daemon
   { daemonRoot :: FilePath
   , daemonStop :: MVar ()
   -- ^ Signal to shut down.
-  , -- TODO: Not the final state management: with load, the lock and the state
-    -- will probably become one MVar the tools run against.
-    daemonToolLock :: MVar ()
-  -- ^ Lock held by the current tool call to ensure only one runs at a given time.
-  , daemonCounter :: IORef Int
   }
 
 newDaemon :: FilePath -> IO Daemon
-newDaemon root = Daemon root <$> newEmptyMVar <*> newMVar () <*> newIORef 0
+newDaemon root = Daemon root <$> newEmptyMVar
 
 -- Idle shutdown
 
