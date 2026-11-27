@@ -49,19 +49,22 @@ import Autodocodec (
   listCodec,
   mapToDecoder,
   mapToEncoder,
+  nonEmptyCodec,
   object,
   optionalField,
   optionalFieldWith,
   optionalFieldWithOmittedDefault,
+  optionalFieldWithOmittedDefaultWith,
   pureCodec,
   requiredField,
   requiredFieldWith,
+  stringConstCodec,
   textCodec,
   (.=),
  )
 import Control.Monad (guard)
 import Data.HashMap.Strict qualified as HashMap
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -264,11 +267,177 @@ loadIdCodec = bimapCodec parse renderLoadId textCodec
       _ ->
         Left $ "expected a load ID such as \"a41f3c-12\", but got " <> show text
 
+snapshotRefusalCodec :: JSONCodec SnapshotRefusal
+snapshotRefusalCodec =
+  object "SnapshotRefusal" $
+    discriminatedUnionCodec "kind" encoder $
+      HashMap.fromList
+        [
+          ( "unknown_load_id"
+          ,
+            ( "SnapshotRefusalUnknownLoadId"
+            , pureCodec SnapshotRefusalUnknownLoadId
+            )
+          )
+        ,
+          ( "source_changed"
+          ,
+            ( "SnapshotRefusalSourceChanged"
+            , pureCodec SnapshotRefusalSourceChanged
+            )
+          )
+        ,
+          ( "source_unreadable"
+          ,
+            ( "SnapshotRefusalSourceUnreadable"
+            , mapToDecoder SnapshotRefusalSourceUnreadable message
+            )
+          )
+        ]
+ where
+  encoder SnapshotRefusalUnknownLoadId = ("unknown_load_id", pureCodec ())
+  encoder SnapshotRefusalSourceChanged = ("source_changed", pureCodec ())
+  encoder (SnapshotRefusalSourceUnreadable message') =
+    ("source_unreadable", mapToEncoder message' message)
+
+  message :: JSONObjectCodec Text
+  message = requiredField "message" "Why the file could not be read." -- TODO(jackson)
+
 instance HasCodec GiveRequest where
-  codec = error "not implemented"
+  codec =
+    object "GiveRequest" $
+      GiveRequest
+        <$> requiredFieldWith "load_id" loadIdCodec "The load whose goals to fill." -- TODO(jackson)
+          .= giveLoadId
+        <*> requiredFieldWith
+          "gives"
+          (nonEmptyCodec item)
+          "The goals to fill, in order." -- TODO(jackson)
+          .= giveItems
+   where
+    item :: JSONCodec GiveItem
+    item =
+      object "GiveItem" $
+        GiveItem
+          <$> requiredFieldWith "goal" goalIdCodec "The goal to fill." -- TODO(jackson)
+            .= giveItemGoalId
+          <*> optionalFieldWithOmittedDefaultWith
+            "action"
+            action
+            GiveItemActionGive
+            "Whether to give the expression or refine the goal with it." -- TODO(jackson)
+            .= giveItemAction
+          <*> requiredField "expression" "The Agda expression to write into the goal." -- TODO(jackson)
+            .= giveItemExpression
+
+    action :: JSONCodec GiveItemAction
+    action =
+      stringConstCodec $
+        (GiveItemActionGive, "give") :| [(GiveItemActionRefine, "refine")]
 
 instance HasCodec GiveResponse where
-  codec = error "not implemented"
+  codec =
+    object "GiveResponse" $
+      discriminatedUnionCodec "kind" encoder $
+        HashMap.fromList
+          [ ("refused", ("GiveResponseRefused", mapToDecoder GiveResponseRefused refusal))
+          ,
+            ( "rejected"
+            , ("GiveResponseRejected", mapToDecoder GiveResponseRejected rejection)
+            )
+          ,
+            ( "write_failed"
+            , ("GiveResponseWriteFailed", mapToDecoder GiveResponseWriteFailed message)
+            )
+          ,
+            ( "applied"
+            , ("GiveResponseApplied", mapToDecoder (uncurry GiveResponseApplied) applied)
+            )
+          ]
+   where
+    encoder (GiveResponseRefused refusal') = ("refused", mapToEncoder refusal' refusal)
+    encoder (GiveResponseRejected rejection') = ("rejected", mapToEncoder rejection' rejection)
+    encoder (GiveResponseWriteFailed message') = ("write_failed", mapToEncoder message' message)
+    encoder (GiveResponseApplied edits reload) = ("applied", mapToEncoder (edits, reload) applied)
+
+    refusal :: JSONObjectCodec SnapshotRefusal
+    refusal =
+      requiredFieldWith "refusal" snapshotRefusalCodec "Why the load ID was refused." -- TODO(jackson)
+    rejection :: JSONObjectCodec GiveRejection
+    rejection =
+      GiveRejection
+        <$> requiredFieldWith "goal" goalIdCodec "The goal of the rejected item." -- TODO(jackson)
+          .= giveRejectionGoalId
+        <*> requiredField "item_index" "The zero-based index of the rejected item." -- TODO(jackson)
+          .= giveRejectionItemIndex
+        <*> requiredField "item_count" "How many items the request held." -- TODO(jackson)
+          .= giveRejectionItemCount
+        <*> requiredFieldWith "reason" rejectionReason "Why the item was rejected." -- TODO(jackson)
+          .= giveRejectionReason
+
+    rejectionReason :: JSONCodec GiveRejectionReason
+    rejectionReason =
+      object "GiveRejectionReason" $
+        discriminatedUnionCodec "kind" reasonEncoder $
+          HashMap.fromList
+            [
+              ( "unknown_goal"
+              , ("GiveRejectionReasonUnknownGoal", pureCodec GiveRejectionReasonUnknownGoal)
+              )
+            ,
+              ( "error"
+              ,
+                ( "GiveRejectionReasonError"
+                , mapToDecoder (uncurry GiveRejectionReasonError) failure
+                )
+              )
+            ]
+
+    reasonEncoder GiveRejectionReasonUnknownGoal = ("unknown_goal", pureCodec ())
+    reasonEncoder (GiveRejectionReasonError hole failure') =
+      ("error", mapToEncoder (hole, failure') failure)
+
+    failure :: JSONObjectCodec (Span, Error)
+    failure =
+      (,)
+        <$> requiredFieldWith "span" spanCodec "The goal the item was filling." -- TODO(jackson)
+          .= fst
+        <*> requiredFieldWith "error" (object "Error" errorCodec) "Agda's error." -- TODO(jackson)
+          .= snd
+
+    message :: JSONObjectCodec Text
+    message = requiredField "message" "Why the file could not be written." -- TODO(jackson)
+    applied :: JSONObjectCodec ([GiveEdit], LoadResponse)
+    applied =
+      (,)
+        <$> requiredFieldWith "edits" (listCodec edit) "The edits written to the file." -- TODO(jackson)
+          .= fst
+        <*> requiredField "reload" "The load of the file after the edits." -- TODO(jackson)
+          .= snd
+
+    edit :: JSONCodec GiveEdit
+    edit =
+      object "GiveEdit" $
+        GiveEdit
+          <$> requiredFieldWith "goal" goalIdCodec "The goal that was filled." -- TODO(jackson)
+            .= giveEditGoalId
+          <*> requiredFieldWith "span" spanCodec "The part of the file that was replaced." -- TODO(jackson)
+            .= giveEditSpan
+          <*> requiredField "text" "The text that was written." -- TODO(jackson)
+            .= giveEditText
+          <*> requiredFieldWith
+            "kind"
+            editKind
+            "How the written text relates to the expression." -- TODO(jackson)
+            .= giveEditKind
+
+    editKind :: JSONCodec GiveEditKind
+    editKind =
+      stringConstCodec $
+        (GiveEditKindVerbatim, "verbatim")
+          :| [ (GiveEditKindParentheses, "parentheses")
+             , (GiveEditKindComputed, "computed")
+             ]
 
 -- Model
 
