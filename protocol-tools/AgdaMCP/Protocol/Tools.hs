@@ -12,6 +12,7 @@ module AgdaMCP.Protocol.Tools (
   renderCounterGetResponse,
   renderCounterIncrementResponse,
   renderLoadResponse,
+  renderLoadId,
   renderSpan,
   renderShape,
   renderContextEntry,
@@ -33,6 +34,7 @@ import Autodocodec (
   HasCodec (..),
   JSONCodec,
   JSONObjectCodec,
+  bimapCodec,
   dimapCodec,
   discriminatedUnionCodec,
   listCodec,
@@ -53,6 +55,9 @@ import Data.HashMap.Strict qualified as HashMap
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Read qualified as Text.Read
+import Numeric.Natural (Natural)
+import Text.Printf (printf)
 
 import AgdaMCP.Model (
   ContextEntry (..),
@@ -101,7 +106,10 @@ data LoadReport = LoadReport
   }
   deriving (Eq, Show)
 
-newtype LoadId = LoadId Text
+data LoadId = LoadId
+  { loadIdNonce :: Natural
+  , loadIdCount :: Natural
+  }
   deriving (Eq, Ord, Show)
 
 instance HasCodec CounterGetRequest where
@@ -177,7 +185,17 @@ loadReportCodec =
       .= loadReportNonFatalErrors
 
 loadIdCodec :: JSONCodec LoadId
-loadIdCodec = dimapCodec LoadId (\(LoadId text) -> text) textCodec
+loadIdCodec = bimapCodec parse renderLoadId textCodec
+ where
+  parse :: Text -> Either String LoadId
+  parse text =
+    case Text.splitOn "-" text of
+      [nonce, count]
+        | Right (nonce', "") <- Text.Read.hexadecimal nonce
+        , Right (count', "") <- Text.Read.decimal count ->
+            Right $ LoadId nonce' count'
+      _ ->
+        Left $ "expected a load ID such as \"a41f3c-12\", but got " <> show text
 
 -- Model
 
@@ -334,13 +352,16 @@ renderCounter :: Int -> Text
 renderCounter value =
   "The counter is at " <> Text.pack (show value) <> "."
 
+renderLoadId :: LoadId -> Text
+renderLoadId (LoadId nonce count) = Text.pack $ printf "%06x-%d" nonce count
+
 renderLoadResponse :: LoadResponse -> Text
 renderLoadResponse (LoadResponseOk report) =
   blocks $
     [ Text.intercalate
         "\n"
         [ verb <> countGoals (length $ loadReportGoals report)
-        , "Load ID: " <> loadId
+        , "Load ID: " <> renderLoadId (loadReportId report)
         , "File: " <> Text.pack (loadReportPath report)
         ]
     ]
@@ -353,7 +374,6 @@ renderLoadResponse (LoadResponseOk report) =
         "Non-fatal errors:"
         (map renderNonFatalError $ loadReportNonFatalErrors report)
  where
-  LoadId loadId = loadReportId report
   -- Non-fatal errors change the verb, but metavariable and warning sections do
   -- not alter what "succeeded" means.
   verb
