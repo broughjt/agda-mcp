@@ -6,8 +6,6 @@ module AgdaMCP.Protocol.Client (
   call,
   stop,
   status,
-  counterGet,
-  counterIncrement,
   load,
   give,
 ) where
@@ -39,10 +37,6 @@ import System.IO (Handle, hFlush, hIsEOF)
 import System.IO.Error (isResourceVanishedError)
 
 import AgdaMCP.Protocol (
-  CounterGetRequest,
-  CounterGetResponse,
-  CounterIncrementRequest,
-  CounterIncrementResponse,
   GiveRequest,
   GiveResponse,
   LoadRequest,
@@ -81,13 +75,6 @@ stop connection = call connection Stop
 
 status :: Handle -> StatusRequest -> IO StatusResponse
 status connection = call connection Status
-
-counterGet :: Handle -> CounterGetRequest -> IO CounterGetResponse
-counterGet connection = call connection CounterGet
-
-counterIncrement ::
-  Handle -> CounterIncrementRequest -> IO CounterIncrementResponse
-counterIncrement connection = call connection CounterIncrement
 
 load :: Handle -> LoadRequest -> IO LoadResponse
 load connection = call connection Load

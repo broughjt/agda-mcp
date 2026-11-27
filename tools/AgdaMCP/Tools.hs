@@ -2,8 +2,6 @@
 
 -- | What each tool does, apart from any executable that offers it.
 module AgdaMCP.Tools (
-  counterGet,
-  counterIncrement,
   ToolState (..),
   Snapshot (..),
   ToolM,
@@ -48,10 +46,6 @@ import AgdaMCP.Model (
   Span,
  )
 import AgdaMCP.Protocol.Tools (
-  CounterGetRequest (..),
-  CounterGetResponse (..),
-  CounterIncrementRequest (..),
-  CounterIncrementResponse (..),
   GiveEdit (..),
   GiveEditKind (..),
   GiveItem (..),
@@ -305,9 +299,3 @@ data LoadContextUnavailable = LoadContextUnavailable GoalId GoalError
   deriving (Show)
 
 instance Exception LoadContextUnavailable
-
-counterGet :: CounterGetRequest -> CounterGetResponse
-counterGet CounterGetRequest = CounterGetResponse 0
-
-counterIncrement :: CounterIncrementRequest -> CounterIncrementResponse
-counterIncrement _ = CounterIncrementResponse 0

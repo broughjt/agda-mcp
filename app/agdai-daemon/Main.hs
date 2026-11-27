@@ -127,8 +127,6 @@ handler daemon method request = case method of
         { statusRoot = daemonRoot daemon
         , statusPid = fromIntegral pid
         }
-  CounterGet -> pure $ Tools.counterGet request
-  CounterIncrement -> pure $ Tools.counterIncrement request
   Load -> runTool $ Tools.load request
   Give -> runTool $ Tools.give request
  where
@@ -245,8 +243,6 @@ idleShutdown timeout = do
   doesCount :: Method request response -> Bool
   doesCount Stop = False
   doesCount Status = False
-  doesCount CounterGet = True
-  doesCount CounterIncrement = True
   doesCount Load = True
   doesCount Give = True
 

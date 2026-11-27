@@ -65,12 +65,8 @@ import System.IO (
  )
 
 import AgdaMCP.Protocol.Tools (
-  CounterGetRequest,
-  CounterIncrementRequest,
   GiveRequest,
   LoadRequest,
-  renderCounterGetResponse,
-  renderCounterIncrementResponse,
   renderGiveResponse,
   renderLoadResponse,
  )
@@ -141,14 +137,6 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
   listTools _ =
     pure
       [ mkToolDefinition
-          "counter-get"
-          "Get the value of the counter."
-          (codecSchema @CounterGetRequest)
-      , mkToolDefinition
-          "counter-increment"
-          "Increment the value of the counter."
-          (codecSchema @CounterIncrementRequest)
-      , mkToolDefinition
           "load"
           "Load and type-check an Agda source file."
           (codecSchema @LoadRequest)
@@ -160,9 +148,6 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
 
   callTool :: ToolCallHandler
   callTool _clientContext name arguments = case name of
-    "counter-get" -> call (pure . Tools.counterGet) renderCounterGetResponse
-    "counter-increment" ->
-      call (pure . Tools.counterIncrement) renderCounterIncrementResponse
     "load" -> call (runTool . Tools.load) renderLoadResponse
     "give" -> call (runTool . Tools.give) renderGiveResponse
     _ -> pure $ Left $ UnknownTool name

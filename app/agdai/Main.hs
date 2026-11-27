@@ -80,12 +80,10 @@ import Options.Applicative (
   long,
   many,
   metavar,
-  option,
   progDesc,
   strArgument,
   subparser,
   switch,
-  value,
  )
 import System.Directory (
   XdgDirectory (XdgCache),
@@ -131,8 +129,6 @@ import JSONRPC (JSONRPCErrorInfo (JSONRPCErrorInfo))
 
 import AgdaMCP.Model (GoalId (..))
 import AgdaMCP.Protocol (
-  CounterGetRequest (..),
-  CounterIncrementRequest (..),
   GiveItem (..),
   GiveItemAction (..),
   GiveRequest (..),
@@ -142,8 +138,6 @@ import AgdaMCP.Protocol (
   StatusResponse (..),
   StopRequest (..),
   parseLoadId,
-  renderCounterGetResponse,
-  renderCounterIncrementResponse,
   renderGiveResponse,
   renderLoadResponse,
  )
@@ -194,12 +188,6 @@ runCommand (Invocation json verb) = do
   root <- findProjectRoot =<< getCurrentDirectory
   daemon <- locateDaemon root
   case verb of
-    CounterGet ->
-      (,Success) . render renderCounterGetResponse json
-        <$> withDaemon daemon (flip Client.counterGet CounterGetRequest)
-    CounterIncrement by ->
-      (,Success) . render renderCounterIncrementResponse json
-        <$> withDaemon daemon (flip Client.counterIncrement $ CounterIncrementRequest by)
     Load request -> do
       -- Our current working directory and the daemon's working directory are
       -- not going to be the same, so we need to make relative paths absolute to
@@ -244,9 +232,7 @@ data Invocation = Invocation
   deriving (Eq, Show)
 
 data Command
-  = CounterGet
-  | CounterIncrement Int
-  | Load LoadRequest
+  = Load LoadRequest
   | Give LoadId GiveInput
   | Status
   | Stop
@@ -270,18 +256,6 @@ invocationParser :: Parser Invocation
 invocationParser =
   subparser $
     metavar "VERB"
-      <> subcommand
-        "counter-get"
-        "Get the value of the counter."
-        (pure CounterGet)
-      <> subcommand
-        "counter-increment"
-        "Increment the value of the counter."
-        ( CounterIncrement
-            <$> option
-              auto
-              (long "by" <> metavar "N" <> value 1 <> help "how much to add (default 1)")
-        )
       <> subcommand
         "load"
         "Load an Agda source file." -- TODO(jackson)
