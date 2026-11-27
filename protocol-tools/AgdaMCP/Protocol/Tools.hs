@@ -9,6 +9,15 @@ module AgdaMCP.Protocol.Tools (
   LoadResponse (..),
   LoadReport (..),
   LoadId (..),
+  SnapshotRefusal (..),
+  GiveRequest (..),
+  GiveItem (..),
+  GiveItemAction (..),
+  GiveResponse (..),
+  GiveRejection (..),
+  GiveRejectionReason (..),
+  GiveEdit (..),
+  GiveEditKind (..),
   renderCounterGetResponse,
   renderCounterIncrementResponse,
   renderLoadResponse,
@@ -52,6 +61,7 @@ import Autodocodec (
  )
 import Control.Monad (guard)
 import Data.HashMap.Strict qualified as HashMap
+import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -111,6 +121,63 @@ data LoadId = LoadId
   , loadIdCount :: Natural
   }
   deriving (Eq, Ord, Show)
+
+data SnapshotRefusal
+  = SnapshotRefusalUnknownLoadId
+  | SnapshotRefusalSourceChanged
+  | SnapshotRefusalSourceUnreadable Text
+  deriving (Eq, Show)
+
+data GiveRequest = GiveRequest
+  { giveLoadId :: LoadId
+  , giveItems :: NonEmpty GiveItem
+  }
+  deriving (Eq, Show)
+
+data GiveItem = GiveItem
+  { giveItemGoalId :: GoalId
+  , giveItemAction :: GiveItemAction
+  , giveItemExpression :: Text
+  }
+  deriving (Eq, Show)
+
+-- TODO: Decide whether to add elaborate-give and intro
+data GiveItemAction = GiveItemActionGive | GiveItemActionRefine
+  deriving (Eq, Show)
+
+data GiveResponse
+  = GiveResponseRefused SnapshotRefusal
+  | GiveResponseRejected GiveRejection
+  | GiveResponseWriteFailed Text
+  | GiveResponseApplied [GiveEdit] LoadResponse
+  deriving (Eq, Show)
+
+data GiveRejection = GiveRejection
+  { giveRejectionGoalId :: GoalId
+  , giveRejectionItemIndex :: Int
+  , giveRejectionItemCount :: Int
+  , giveRejectionReason :: GiveRejectionReason
+  }
+  deriving (Eq, Show)
+
+data GiveRejectionReason
+  = GiveRejectionReasonUnknownGoal
+  | GiveRejectionReasonError Span Error
+  deriving (Eq, Show)
+
+data GiveEdit = GiveEdit
+  { giveEditGoalId :: GoalId
+  , giveEditSpan :: Span
+  , giveEditText :: Text
+  , giveEditKind :: GiveEditKind
+  }
+  deriving (Eq, Show)
+
+data GiveEditKind
+  = GiveEditKindVerbatim
+  | GiveEditKindParentheses
+  | GiveEditKindComputed
+  deriving (Eq, Show)
 
 instance HasCodec CounterGetRequest where
   codec = object "CounterGetRequest" $ pure CounterGetRequest
@@ -196,6 +263,12 @@ loadIdCodec = bimapCodec parse renderLoadId textCodec
             Right $ LoadId nonce' count'
       _ ->
         Left $ "expected a load ID such as \"a41f3c-12\", but got " <> show text
+
+instance HasCodec GiveRequest where
+  codec = error "not implemented"
+
+instance HasCodec GiveResponse where
+  codec = error "not implemented"
 
 -- Model
 
