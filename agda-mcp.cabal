@@ -66,6 +66,7 @@ library protocol-tools
       autodocodec,
       autodocodec-schema,
       base >= 4.18 && < 5,
+      containers,
       text,
       unordered-containers
   default-language: GHC2021

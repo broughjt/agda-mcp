@@ -12,6 +12,7 @@ import Autodocodec.Schema (
  )
 import Data.Aeson (Object, ToJSON, Value (String), (.=))
 import Data.Aeson.Key qualified as Key
+import Data.Map (Map)
 import Data.Text (Text)
 
 -- Alright, you, like me when I was looking into this, might need a short primer
@@ -57,7 +58,47 @@ import Data.Text (Text)
 -- about near and far ends up on your face".
 
 codecSchema :: forall a. (HasCodec a) => Object
-codecSchema = schemaKeywords $ jsonSchemaViaCodec @a
+codecSchema = definitionsKeyword <> schemaKeywords schema
+ where
+  (definitions, schema) = hoistDefinitions $ jsonSchemaViaCodec @a
+  definitionsKeyword
+    | null definitions = mempty
+    | otherwise = "$defs" .= fmap schemaKeywords definitions
+
+-- autodocodec-schema puts each definition where its type is first used, but a
+-- @#/$defs/@ reference is resolved from the root.
+hoistDefinitions :: JSONSchema -> (Map Text JSONSchema, JSONSchema)
+hoistDefinitions AnySchema = pure AnySchema
+hoistDefinitions NullSchema = pure NullSchema
+hoistDefinitions BoolSchema = pure BoolSchema
+hoistDefinitions StringSchema = pure StringSchema
+hoistDefinitions (IntegerSchema bounds) = pure $ IntegerSchema bounds
+hoistDefinitions (NumberSchema bounds) = pure $ NumberSchema bounds
+hoistDefinitions (ArraySchema items) = ArraySchema <$> hoistDefinitions items
+hoistDefinitions (MapSchema values) = MapSchema <$> hoistDefinitions values
+hoistDefinitions (ObjectSchema fields) = ObjectSchema <$> hoistObjectDefinitions fields
+hoistDefinitions (ValueSchema value) = pure $ ValueSchema value
+hoistDefinitions (AnyOfSchema choices) = AnyOfSchema <$> traverse hoistDefinitions choices
+hoistDefinitions (OneOfSchema choices) = OneOfSchema <$> traverse hoistDefinitions choices
+hoistDefinitions (CommentSchema comment schema) =
+  CommentSchema comment <$> hoistDefinitions schema
+hoistDefinitions (RefSchema name) = pure $ RefSchema name
+hoistDefinitions (WithDefSchema definitions schema) =
+  let (nested, definitions') = traverse hoistDefinitions definitions
+      (outer, schema') = hoistDefinitions schema
+   in (definitions' <> nested <> outer, schema')
+
+hoistObjectDefinitions :: ObjectSchema -> (Map Text JSONSchema, ObjectSchema)
+hoistObjectDefinitions ObjectAnySchema = pure ObjectAnySchema
+hoistObjectDefinitions (ObjectKeySchema key requirement schema documentation) =
+  (\schema' -> ObjectKeySchema key requirement schema' documentation)
+    <$> hoistDefinitions schema
+hoistObjectDefinitions (ObjectAllOfSchema parts) =
+  ObjectAllOfSchema <$> traverse hoistObjectDefinitions parts
+hoistObjectDefinitions (ObjectAnyOfSchema choices) =
+  ObjectAnyOfSchema <$> traverse hoistObjectDefinitions choices
+hoistObjectDefinitions (ObjectOneOfSchema choices) =
+  ObjectOneOfSchema <$> traverse hoistObjectDefinitions choices
 
 -- This roughly tracks the conversion from @JSONSchema@ to JSON here:
 -- https://hackage.haskell.org/package/autodocodec-schema-0.2.0.1/docs/src/Autodocodec.Schema.html#line-87

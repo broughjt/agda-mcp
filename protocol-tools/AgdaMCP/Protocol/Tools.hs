@@ -42,6 +42,7 @@ import Autodocodec (
   listCodec,
   mapToDecoder,
   mapToEncoder,
+  named,
   nonEmptyCodec,
   object,
   optionalField,
@@ -413,7 +414,7 @@ instance HasCodec GiveResponse where
 
 goalCodec :: JSONCodec (Goal, [ContextEntry])
 goalCodec =
-  object "Goal" $
+  named "Goal" . object "Goal" $
     (,)
       <$> goal .= fst
       <*> requiredFieldWith
@@ -436,7 +437,7 @@ goalIdCodec = dimapCodec GoalId (\(GoalId number) -> number) codec
 
 goalShapeCodec :: JSONCodec GoalShape
 goalShapeCodec =
-  object "GoalShape" $
+  named "GoalShape" . object "GoalShape" $
     discriminatedUnionCodec "kind" encoder $
       HashMap.fromList
         [ ("type", ("GoalOfType", mapToDecoder GoalOfType ofType))
@@ -451,7 +452,7 @@ goalShapeCodec =
 
 hiddenMetavariableCodec :: JSONCodec HiddenMetavariable
 hiddenMetavariableCodec =
-  object "HiddenMetavariable" $
+  named "HiddenMetavariable" . object "HiddenMetavariable" $
     HiddenMetavariable
       <$> requiredField "name" "Agda's name for the metavariable."
         .= hiddenMetavariableName
@@ -465,7 +466,7 @@ hiddenMetavariableCodec =
 
 contextEntryCodec :: JSONCodec ContextEntry
 contextEntryCodec =
-  object "ContextEntry" $
+  named "ContextEntry" . object "ContextEntry" $
     ContextEntry
       <$> requiredField "original_name" "The name the binding was written with." -- TODO(jackson)
         .= contextEntryOriginalName
@@ -511,12 +512,12 @@ errorCodec =
 
 warningCodec :: JSONCodec Warning
 warningCodec =
-  object "Warning" $
+  named "Warning" . object "Warning" $
     dimapCodec Warning (\(Warning warning) -> warning) locatedMessageCodec
 
 nonFatalErrorCodec :: JSONCodec NonFatalError
 nonFatalErrorCodec =
-  object "NonFatalError" $
+  named "NonFatalError" . object "NonFatalError" $
     dimapCodec
       NonFatalError
       (\(NonFatalError failure) -> failure)
@@ -531,14 +532,14 @@ locatedMessageCodec =
 
 locationCodec :: JSONCodec (FilePath, Span)
 locationCodec =
-  object "Location" $
+  named "Location" . object "Location" $
     (,)
       <$> requiredField "path" "The file." .= fst -- TODO(jackson)
       <*> requiredFieldWith "span" spanCodec "The part of the file." .= snd -- TODO(jackson)
 
 spanCodec :: JSONCodec Span
 spanCodec =
-  object "Span" $
+  named "Span" . object "Span" $
     Span
       <$> requiredFieldWith "start" positionCodec "The first position, inclusive." -- TODO(jackson)
         .= spanStart
@@ -547,7 +548,7 @@ spanCodec =
 
 positionCodec :: JSONCodec Position
 positionCodec =
-  object "Position" $
+  named "Position" . object "Position" $
     Position
       <$> requiredField "offset" "Zero-based offset in code points."
         .= positionOffset
