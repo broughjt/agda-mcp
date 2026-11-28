@@ -1,8 +1,9 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module AgdaMCP.Protocol.Tools.Schema (schemaKeywords) where
+module AgdaMCP.Protocol.Tools.Schema (codecSchema, schemaKeywords) where
 
-import Autodocodec (Bounds (..))
+import Autodocodec (Bounds (..), HasCodec)
 import Autodocodec.Schema (
   JSONSchema (..),
   KeyRequirement (..),
@@ -53,6 +54,9 @@ import Data.Text (Text)
 -- wanted to know. A bit like this:
 -- https://youtu.be/LIb3L4vKZ7U?si=hGbA_7Q-Cfnib8IL&t=872. "Every knowledge
 -- about near and far ends up on your face".
+
+codecSchema :: forall a. (HasCodec a) => Object
+codecSchema = error "not implemented"
 
 -- This roughly tracks the conversion from @JSONSchema@ to JSON here:
 -- https://hackage.haskell.org/package/autodocodec-schema-0.2.0.1/docs/src/Autodocodec.Schema.html#line-87

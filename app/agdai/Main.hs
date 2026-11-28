@@ -221,6 +221,7 @@ runCommand (Invocation json verb) = do
     Stop ->
       (,Success) . render renderStopOutput json . StopOutput root . isJust
         <$> withRunningDaemon daemon (flip Client.stop StopRequest)
+    Schema _subject -> error "not implemented"
 
 -- Command line parsing
 
@@ -236,6 +237,14 @@ data Command
   | Give LoadId GiveInput
   | Status
   | Stop
+  | Schema SchemaSubject
+  deriving (Eq, Show)
+
+data SchemaSubject
+  = SchemaLoad
+  | SchemaGive
+  | SchemaStatus
+  | SchemaStop
   deriving (Eq, Show)
 
 data GiveInput
@@ -321,11 +330,26 @@ invocationParser =
         "stop"
         "Ask the daemon to exit."
         (pure Stop)
+      <> subcommand
+        "schema"
+        "Print the JSON Schema of a verb's --json output." -- TODO(jackson)
+        ( Schema
+            <$> argument
+              (eitherReader parseSchemaSubject)
+              (metavar "VERB" <> help "The verb whose output to describe.") -- TODO(jackson)
+        )
  where
   subcommand name summary parser =
     command name $
       info (helper <*> (Invocation <$> jsonSwitch <*> parser)) (progDesc summary)
   jsonSwitch = switch $ long "json" <> help "print the output as JSON"
+
+parseSchemaSubject :: String -> Either String SchemaSubject
+parseSchemaSubject "load" = Right SchemaLoad
+parseSchemaSubject "give" = Right SchemaGive
+parseSchemaSubject "status" = Right SchemaStatus
+parseSchemaSubject "stop" = Right SchemaStop
+parseSchemaSubject verb = Left $ "no verb named " <> verb <> " has JSON output"
 
 -- Output
 

@@ -21,6 +21,7 @@ module AgdaMCP.Protocol (
   renderLoadResponse,
   renderGiveResponse,
   parseLoadId,
+  codecSchema,
 ) where
 
 import Autodocodec (
@@ -44,6 +45,7 @@ import AgdaMCP.Protocol.Tools (
   renderGiveResponse,
   renderLoadResponse,
  )
+import AgdaMCP.Protocol.Tools.Schema (codecSchema)
 
 data Method request response where
   Stop :: Method StopRequest StopResponse
