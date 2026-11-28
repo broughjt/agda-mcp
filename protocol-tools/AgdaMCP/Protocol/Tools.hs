@@ -187,8 +187,9 @@ loadTool :: Tool LoadRequest LoadResponse
 loadTool =
   Tool
     { toolName = "load"
-    , toolSummary = "Load an Agda source file." -- TODO(jackson)
-    , toolDescription = "Load and type-check an Agda source file."
+    , toolSummary = "Load and type-check an Agda file."
+    , toolDescription =
+        "Load and type-check an Agda source file, in any of Agda's formats, including literate ones such as `.lagda.md`. On success, it reports a load ID and each open goal with its local context and type, followed by any unsolved metavariables that are not goals, warnings and non-fatal errors. On failure, it reports Agda's error and the warnings that came with it. The other tools take the load ID to mean this checked state of the file. They refuse it once the file has changed on disk or has been loaded again, so load again after editing the file."
     , toolRender = renderLoadResponse
     }
 
@@ -196,9 +197,9 @@ giveTool :: Tool GiveRequest GiveResponse
 giveTool =
   Tool
     { toolName = "give"
-    , toolSummary = "Fill a goal with an expression." -- TODO(jackson)
+    , toolSummary = "Fill goals with expressions."
     , toolDescription =
-        "Fill goals of a loaded Agda file by writing expressions into them. The gives are all-or-nothing and run in order. If one is rejected, no edits are written and the load ID stays valid. If all are accepted, the file is rewritten and reloaded, and the reload issues a new load ID with fresh goal IDs." -- TODO(jackson)
+        "Fill open goals of a loaded file by writing expressions into them. The goals are filled in order, all or nothing: if Agda rejects one, nothing is written and the load ID and its goal IDs stay valid. If all are accepted, the file is rewritten and loaded again. The response then carries the new load, whose load ID and goal IDs replace the old ones. What is written is Agda's version of the expression, which may differ from the text sent (parenthesized, or computed by a refine), and the response shows it. The load ID is refused if the file has changed on disk since it was loaded. Files are written back as UTF-8 with LF line endings."
     , toolRender = renderGiveResponse
     }
 
@@ -206,7 +207,8 @@ loadPathHelp :: Text
 loadPathHelp = "The Agda source file to load."
 
 loadArgumentsHelp :: Text
-loadArgumentsHelp = "Agda command-line arguments for this load." -- TODO(jackson)
+loadArgumentsHelp =
+  "Agda command-line options for this load, such as `--safe` or `--include-path=src`."
 
 instance HasCodec LoadRequest where
   codec =
@@ -301,13 +303,13 @@ snapshotRefusalCodec =
   message = requiredField "message" "Why the file could not be read." -- TODO(jackson)
 
 giveLoadIdHelp :: Text
-giveLoadIdHelp = "The load whose goals to fill." -- TODO(jackson)
+giveLoadIdHelp = "The load ID that `load` returned for the file."
 
 giveGoalHelp :: Text
-giveGoalHelp = "The goal to fill." -- TODO(jackson)
+giveGoalHelp = "The number of the goal to fill, such as `0` for `?0`."
 
 giveExpressionHelp :: Text
-giveExpressionHelp = "The Agda expression to write into the goal." -- TODO(jackson)
+giveExpressionHelp = "The Agda expression to write into the goal."
 
 instance HasCodec GiveRequest where
   codec =
@@ -318,7 +320,7 @@ instance HasCodec GiveRequest where
         <*> requiredFieldWith
           "gives"
           (nonEmptyCodec codec)
-          "The goals to fill, in order." -- TODO(jackson)
+          "The goals to fill, in order. Each goal may appear at most once."
           .= giveItems
 
 instance HasCodec GiveItem where
@@ -331,7 +333,7 @@ instance HasCodec GiveItem where
           "action"
           action
           GiveItemActionGive
-          "Whether to give the expression or refine the goal with it." -- TODO(jackson)
+          "`give` checks the expression against the goal and writes it. `refine` applies it and leaves new goals for its missing arguments. Defaults to `give`."
           .= giveItemAction
         <*> requiredField "expression" giveExpressionHelp
           .= giveItemExpression

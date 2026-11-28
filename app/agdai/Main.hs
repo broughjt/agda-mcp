@@ -62,6 +62,8 @@ import Network.Socket (
   socketToHandle,
  )
 import Options.Applicative (
+  CommandFields,
+  Mod,
   Parser,
   ParserInfo,
   argument,
@@ -72,7 +74,7 @@ import Options.Applicative (
   failureCode,
   flag,
   flag',
-  footer,
+  footerDoc,
   fullDesc,
   header,
   help,
@@ -86,6 +88,7 @@ import Options.Applicative (
   subparser,
   switch,
  )
+import Options.Applicative.Help.Pretty qualified as Pretty
 import System.Directory (
   XdgDirectory (XdgCache),
   canonicalizePath,
@@ -276,6 +279,30 @@ parserInformation =
     (helper <*> invocationParser)
     ( fullDesc
         <> header "agdai - use Agda interactively on the command line"
+        <> footerDoc
+          ( Just $
+              Pretty.vsep
+                [ "Exit status:"
+                , Pretty.indent 2 . Pretty.vsep $
+                    map
+                      ( \(code, text) ->
+                          Pretty.pretty code
+                            Pretty.<+> Pretty.align (Pretty.fillSep . map Pretty.pretty $ Text.words text)
+                      )
+                      [
+                        ( outcomeInt Success
+                        , "The request was answered, even if the answer is a failure, such as a load error or a rejected give." ::
+                            Text
+                        )
+                      , (outcomeInt NoDaemon, "`agdai status` found no daemon serving the project.")
+                      ,
+                        ( outcomeInt Usage
+                        , "The command line did not parse, or no daemon could be found, started or reached, or the daemon broke the protocol."
+                        )
+                      , (outcomeInt Refused, "The daemon refused the request with a JSON-RPC error.")
+                      ]
+                ]
+          )
         <> failureCode (outcomeInt Usage)
     )
 
@@ -285,6 +312,9 @@ invocationParser =
     metavar "VERB"
       <> toolSubcommand
         loadTool
+        [ "agdai load src/Foo.agda"
+        , "agdai load src/Foo.agda -- --safe --include-path=src"
+        ]
         ( fmap Load $
             LoadRequest
               <$> strArgument (metavar "PATH" <> help (Text.unpack loadPathHelp))
@@ -296,6 +326,12 @@ invocationParser =
         )
       <> toolSubcommand
         giveTool
+        [ "agdai give 0b7da0-6 0 'suc (m + n)'"
+        , "agdai give 0b7da0-6 1 --refine suc"
+        , "echo '[{\"goal\": 0, \"expression\": \"zero\"},"
+        , "       {\"goal\": 1, \"action\": \"refine\", \"expression\": \"suc\"}]' |"
+        , "  agdai give 0b7da0-6 --stdin"
+        ]
         ( Give
             <$> argument
               (eitherReader $ parseLoadId . Text.pack)
@@ -316,8 +352,8 @@ invocationParser =
                             GiveItemActionGive
                             GiveItemActionRefine
                             ( long "refine"
-                                -- TODO: take this from GiveRequest's documentation once agdai's help is designed
-                                <> help "Refine the goal with the expression instead of giving it."
+                                <> help
+                                  "Refine the goal with the expression: apply it and leave new goals for its missing arguments."
                             )
                           <*> strArgument
                             ( metavar "EXPRESSION"
@@ -344,11 +380,23 @@ invocationParser =
         )
  where
   subcommand name summary = verb name (progDesc summary)
-  toolSubcommand tool =
+  toolSubcommand ::
+    Tool request response ->
+    [Text] ->
+    Parser Command ->
+    Mod CommandFields Invocation
+  toolSubcommand tool examples =
     verb
       (Text.unpack $ toolName tool)
       ( progDesc (Text.unpack $ toolSummary tool)
-          <> footer (Text.unpack $ toolDescription tool)
+          <> footerDoc
+            ( Just . Pretty.vsep $
+                [ Pretty.fillSep . map Pretty.pretty . Text.words $ toolDescription tool
+                , mempty
+                , "Examples:"
+                , Pretty.indent 2 . Pretty.vsep $ map Pretty.pretty examples
+                ]
+            )
       )
   verb name information parser =
     command name $
