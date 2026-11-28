@@ -14,7 +14,8 @@ import Control.Exception (Exception, throwIO)
 import Control.Monad (when)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
-import Control.Monad.State (StateT (..), evalStateT, gets, lift, modify)
+import Control.Monad.State qualified as Lazy (evalStateT, runStateT)
+import Control.Monad.State.Strict (StateT, gets, lift, modify')
 import Data.Foldable (toList, traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -69,17 +70,17 @@ import AgdaMCP.Tools.Source (
  )
 
 data ToolState = ToolState
-  { toolInteractionState :: InteractionState
-  , toolSnapshots :: Map LoadId Snapshot
-  , toolNonce :: Natural
-  , toolLoadsIssued :: Natural
+  { toolInteractionState :: !InteractionState
+  , toolSnapshots :: !(Map LoadId Snapshot)
+  , toolNonce :: !Natural
+  , toolLoadsIssued :: !Natural
   }
 
 data Snapshot = Snapshot
-  { snapshotInteractionState :: InteractionState
-  , snapshotPath :: FilePath
-  , snapshotSourceHash :: SourceHash
-  , snapshotArguments :: [Text]
+  { snapshotInteractionState :: !InteractionState
+  , snapshotPath :: !FilePath
+  , snapshotSourceHash :: !SourceHash
+  , snapshotArguments :: ![Text]
   }
 
 type ToolM = StateT ToolState IO
@@ -139,7 +140,7 @@ load (LoadRequest path arguments) = do
     issued <- gets $ (1 +) . toolLoadsIssued
     nonce <- gets toolNonce
     let loadId = LoadId nonce issued
-    modify $ \state ->
+    modify' $ \state ->
       state
         { toolSnapshots =
             Map.insert
@@ -167,7 +168,7 @@ give (GiveRequest loadId items) = do
         liftIO $
           -- TODO: Should we write a version of liftInteraction that discards the
           -- state update?
-          evalStateT
+          Lazy.evalStateT
             ( runExceptT $
                 (liftEither $ traverse_ validateItem indexedItems)
                   *> traverse runItem indexedItems
@@ -196,7 +197,7 @@ give (GiveRequest loadId items) = do
             Left unwritable ->
               pure $ GiveResponseWriteFailed $ sourceUnwritableMessage unwritable
             Right () -> do
-              modify $ \state ->
+              modify' $ \state ->
                 state {toolSnapshots = Map.delete loadId $ toolSnapshots state}
               GiveResponseApplied edits
                 <$> load
@@ -277,9 +278,11 @@ checkedSnapshot loadId = do
         Right text -> Right (snapshot, text)
 
 liftInteraction :: InteractionM a -> ToolM a
-liftInteraction action = StateT $ \state -> do
-  (result, interactionState) <- runStateT action $ toolInteractionState state
-  pure (result, state {toolInteractionState = interactionState})
+liftInteraction action = do
+  (result, interactionState) <-
+    liftIO . Lazy.runStateT action =<< gets toolInteractionState
+  modify' $ \state -> state {toolInteractionState = interactionState}
+  pure result
 
 liftInteractionWithLoadedFile :: InteractionM (Either NoLoadedFile a) -> ToolM a
 liftInteractionWithLoadedFile action =

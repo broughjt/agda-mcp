@@ -12,7 +12,7 @@ import Autodocodec.Schema (
  )
 import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
 import Control.Exception (Exception, catch, throwIO)
-import Control.Monad.State (runStateT)
+import Control.Monad.State.Strict (runStateT)
 import Data.Aeson (Object, ToJSON, Value (Object, String), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
