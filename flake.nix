@@ -69,11 +69,15 @@
         };
         # Agda libraries carry interface files built by the Agda that built
         # them, so they have to come from the same Agda as ours.
-        agdaPackages = pkgs.agdaPackages.override { inherit (haskellPackages) Agda; };
-        standardLibrary = agdaPackages.standard-library.overrideAttrs {
-          version = "3.0-unstable";
-          src = agda-stdlib;
-        };
+        agdaPackages = (pkgs.agdaPackages.override { inherit (haskellPackages) Agda; }).overrideScope (
+          final: prev: {
+            standard-library = prev.standard-library.overrideAttrs {
+              version = "3.0-unstable";
+              src = agda-stdlib;
+            };
+          }
+        );
+        standardLibrary = agdaPackages.standard-library;
         packageName = "agda-mcp";
         # The test suite resolves the pinned standard library through
         # AGDA_MCP_STDLIB, so the check phase needs it exactly as the dev shell
@@ -89,51 +93,71 @@
             enableLibraryProfiling = false;
           }
         );
-        # `agdai` finds the daemon on PATH, so it is wrapped to put this
-        # package's daemon first there. The daemon and `agda-mcp` are wrapped to
-        # start every session from the given Agda arguments.
-        wrapped =
-          agdaArguments:
-          pkgs.runCommand packageName
-            {
-              nativeBuildInputs = [ pkgs.makeWrapper ];
-              meta.mainProgram = packageName;
-            }
-            ''
-              mkdir -p $out/bin
-              for server in agdai-daemon agda-mcp; do
-                makeWrapper ${unwrapped}/bin/$server $out/bin/$server \
-                  --add-flags ${pkgs.lib.escapeShellArg (pkgs.lib.escapeShellArgs agdaArguments)}
-              done
-              makeWrapper ${unwrapped}/bin/agdai $out/bin/agdai \
-                --prefix PATH : $out/bin
-            '';
-        # Mirrors `agda.withPackages` by cooking up a libraries file listing the
-        # selected libraries and starting the daemon and `agda-mcp` with
-        # `--library-file`.
-        withPackages =
-          selection:
+        # Each front end is a package of wrappers around the one cabal build.
+        # The servers, `agdai-daemon` and `agda-mcp`, are wrapped to start every
+        # session from the given Agda arguments; `agdai` finds the daemon on
+        # PATH, so it is wrapped to put its own package's daemon first there.
+        frontEnds = {
+          agdai = agdaArguments: ''
+            makeWrapper ${unwrapped}/bin/agdai-daemon $out/bin/agdai-daemon \
+              --add-flags ${pkgs.lib.escapeShellArg (pkgs.lib.escapeShellArgs agdaArguments)}
+            makeWrapper ${unwrapped}/bin/agdai $out/bin/agdai \
+              --prefix PATH : $out/bin
+          '';
+          agda-mcp = agdaArguments: ''
+            makeWrapper ${unwrapped}/bin/agda-mcp $out/bin/agda-mcp \
+              --add-flags ${pkgs.lib.escapeShellArg (pkgs.lib.escapeShellArgs agdaArguments)}
+          '';
+        };
+        frontEnd =
+          name:
           let
-            selected = if builtins.isList selection then selection else selection agdaPackages;
-            libraries = pkgs.writeText "libraries" (
-              pkgs.lib.concatMapStringsSep "\n" (library: "${library}/${library.libraryFile}") selected
-            );
+            wrapped =
+              agdaArguments:
+              pkgs.runCommand name
+                {
+                  nativeBuildInputs = [ pkgs.makeWrapper ];
+                  meta.mainProgram = name;
+                }
+                ''
+                  mkdir -p $out/bin
+                  ${frontEnds.${name} agdaArguments}
+                '';
+            # Mirrors `agda.withPackages` by cooking up a libraries file listing
+            # the selected libraries and starting the server with
+            # `--library-file`. A function selects from this flake's
+            # `agdaPackages`, whose libraries are built with its Agda.
+            withPackages =
+              selection:
+              let
+                selected = if builtins.isList selection then selection else selection agdaPackages;
+                libraries = pkgs.writeText "libraries" (
+                  pkgs.lib.concatMapStringsSep "\n" (library: "${library}/${library.libraryFile}") selected
+                );
+              in
+              wrapped [ "--library-file=${libraries}" ];
           in
-          wrapped [ "--library-file=${libraries}" ];
-        package = wrapped [ ] // { inherit unwrapped withPackages; };
+          wrapped [ ] // { inherit unwrapped withPackages; };
       in
       {
         packages = {
-          default = package;
-          ${packageName} = package;
+          default = frontEnd "agda-mcp";
+          agda-mcp = frontEnd "agda-mcp";
+          agdai = frontEnd "agdai";
+          # The Agda the servers link, with `withPackages`, so that a
+          # consumer's own Agda reads the same interface files.
+          agda = agdaPackages.agda;
         };
+
+        # Agda libraries built with this flake's Agda.
+        legacyPackages = { inherit agdaPackages; };
 
         checks.${packageName} = unwrapped;
 
         apps.default = {
           type = "app";
-          program = "${package}/bin/${packageName}";
-          meta.description = "Run ${packageName}";
+          program = "${frontEnd "agda-mcp"}/bin/agda-mcp";
+          meta.description = "Run agda-mcp";
         };
 
         devShells.default = haskellPackages.shellFor {
