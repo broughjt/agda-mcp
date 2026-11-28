@@ -60,8 +60,9 @@ import System.IO (
 import AgdaMCP.Protocol.Tools (
   GiveRequest,
   LoadRequest,
-  renderGiveResponse,
-  renderLoadResponse,
+  Tool (..),
+  giveTool,
+  loadTool,
  )
 import AgdaMCP.Protocol.Tools.Schema qualified as JSONSchema
 import AgdaMCP.Tools qualified as Tools
@@ -131,27 +132,27 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
   listTools _ =
     pure
       [ mkToolDefinition
-          "load"
-          "Load and type-check an Agda source file."
+          (toolName loadTool)
+          (toolDescription loadTool)
           (codecSchema @LoadRequest)
       , mkToolDefinition
-          "give"
-          "Fill goals of a loaded Agda file by writing expressions into them. The gives are all-or-nothing and run in order. If one is rejected, no edits are written and the load ID stays valid. If all are accepted, the file is rewritten and reloaded, and the reload issues a new load ID with fresh goal IDs." -- TODO(jackson)
+          (toolName giveTool)
+          (toolDescription giveTool)
           (codecSchema @GiveRequest)
       ]
 
   callTool :: ToolCallHandler
-  callTool _clientContext name arguments = case name of
-    "load" -> call (runTool . Tools.load) renderLoadResponse
-    "give" -> call (runTool . Tools.give) renderGiveResponse
-    _ -> pure $ Left $ UnknownTool name
+  callTool _clientContext name arguments
+    | name == toolName loadTool = call loadTool $ runTool . Tools.load
+    | name == toolName giveTool = call giveTool $ runTool . Tools.give
+    | otherwise = pure $ Left $ UnknownTool name
    where
     call ::
       (HasCodec request) =>
+      Tool request response ->
       (request -> IO response) ->
-      (response -> Text) ->
       IO (Either Error (Outcome ToolResult))
-    call tool renderText =
+    call tool action =
       case parseEither parseJSONViaCodec $ Object $ KeyMap.fromMapText arguments of
         Left message -> pure $ Left $ InvalidParams $ Text.pack message
         Right request ->
@@ -161,8 +162,8 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
           -- the text) whenever it is present (see
           -- https://github.com/anthropics/claude-code/issues/79944). Reconsider
           -- if that is resolved so that the model sees the text.
-          Right . Complete . toolResult . (: []) . ContentText . renderText
-            <$> tool request
+          Right . Complete . toolResult . (: []) . ContentText . toolRender tool
+            <$> action request
 
   -- The state is held by the current tool call, so that only one runs at a
   -- time, and a call that throws leaves the state as it was before the call.

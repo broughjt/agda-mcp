@@ -72,6 +72,7 @@ import Options.Applicative (
   failureCode,
   flag,
   flag',
+  footer,
   fullDesc,
   header,
   help,
@@ -139,10 +140,16 @@ import AgdaMCP.Protocol (
   StatusRequest (..),
   StatusResponse (..),
   StopRequest (..),
+  Tool (..),
   codecSchema,
+  giveExpressionHelp,
+  giveGoalHelp,
+  giveLoadIdHelp,
+  giveTool,
+  loadArgumentsHelp,
+  loadPathHelp,
+  loadTool,
   parseLoadId,
-  renderGiveResponse,
-  renderLoadResponse,
  )
 import AgdaMCP.Protocol.Client qualified as Client
 import Data.Bool (bool)
@@ -195,7 +202,7 @@ runCommand (Invocation json verb) =
       -- not going to be the same, so we need to make relative paths absolute to
       -- avoid basing relative paths from the wrong directory.
       path <- makeAbsolute $ loadPath request
-      (,Success) . render renderLoadResponse json
+      (,Success) . render (toolRender loadTool) json
         <$> withDaemon daemon (flip Client.load request {loadPath = path})
     Give loadId input -> do
       daemon <- findProjectDaemon
@@ -211,7 +218,7 @@ runCommand (Invocation json verb) =
             , Usage
             )
         Right items' ->
-          (,Success) . render renderGiveResponse json
+          (,Success) . render (toolRender giveTool) json
             <$> withDaemon daemon (flip Client.give $ GiveRequest loadId items')
     Status -> do
       daemon <- findProjectDaemon
@@ -276,33 +283,23 @@ invocationParser :: Parser Invocation
 invocationParser =
   subparser $
     metavar "VERB"
-      <> subcommand
-        "load"
-        "Load an Agda source file." -- TODO(jackson)
+      <> toolSubcommand
+        loadTool
         ( fmap Load $
             LoadRequest
-              <$> strArgument
-                ( metavar "PATH"
-                    -- TODO: take this from LoadRequest's documentation once agdai's help is designed
-                    <> help "The Agda source file to load."
-                )
+              <$> strArgument (metavar "PATH" <> help (Text.unpack loadPathHelp))
               <*> many
                 ( strArgument $
                     metavar "AGDA_ARGUMENTS..."
-                      -- TODO: take this from LoadRequest's documentation once agdai's help is designed
-                      <> help "Agda command-line arguments for this load."
+                      <> help (Text.unpack loadArgumentsHelp)
                 )
         )
-      <> subcommand
-        "give"
-        "Fill a goal with an expression." -- TODO(jackson)
+      <> toolSubcommand
+        giveTool
         ( Give
             <$> argument
               (eitherReader $ parseLoadId . Text.pack)
-              ( metavar "LOAD_ID"
-                  -- TODO: take this from GiveRequest's documentation once agdai's help is designed
-                  <> help "The load whose goals to fill."
-              )
+              (metavar "LOAD_ID" <> help (Text.unpack giveLoadIdHelp))
             <*> ( flag'
                     GiveInputStdin
                     ( long "stdin"
@@ -314,10 +311,7 @@ invocationParser =
                       ( GiveItem
                           <$> argument
                             (GoalId <$> auto)
-                            ( metavar "GOAL"
-                                -- TODO: take this from GiveRequest's documentation once agdai's help is designed
-                                <> help "The goal to fill."
-                            )
+                            (metavar "GOAL" <> help (Text.unpack giveGoalHelp))
                           <*> flag
                             GiveItemActionGive
                             GiveItemActionRefine
@@ -327,8 +321,7 @@ invocationParser =
                             )
                           <*> strArgument
                             ( metavar "EXPRESSION"
-                                -- TODO: take this from GiveRequest's documentation once agdai's help is designed
-                                <> help "The Agda expression to write into the goal."
+                                <> help (Text.unpack giveExpressionHelp)
                             )
                       )
                 )
@@ -350,9 +343,16 @@ invocationParser =
               (metavar "VERB" <> help "The verb whose output to describe.") -- TODO(jackson)
         )
  where
-  subcommand name summary parser =
+  subcommand name summary = verb name (progDesc summary)
+  toolSubcommand tool =
+    verb
+      (Text.unpack $ toolName tool)
+      ( progDesc (Text.unpack $ toolSummary tool)
+          <> footer (Text.unpack $ toolDescription tool)
+      )
+  verb name information parser =
     command name $
-      info (helper <*> (Invocation <$> jsonSwitch <*> parser)) (progDesc summary)
+      info (helper <*> (Invocation <$> jsonSwitch <*> parser)) information
   jsonSwitch =
     switch $
       long "json"

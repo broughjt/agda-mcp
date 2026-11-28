@@ -1,6 +1,14 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 module AgdaMCP.Protocol.Tools (
+  Tool (..),
+  loadTool,
+  giveTool,
+  loadPathHelp,
+  loadArgumentsHelp,
+  giveLoadIdHelp,
+  giveGoalHelp,
+  giveExpressionHelp,
   LoadRequest (..),
   LoadResponse (..),
   LoadReport (..),
@@ -166,15 +174,46 @@ data GiveEditKind
   | GiveEditKindComputed
   deriving (Eq, Show)
 
+-- Tools
+
+data Tool request response = Tool
+  { toolName :: Text
+  , toolSummary :: Text
+  , toolDescription :: Text
+  , toolRender :: response -> Text
+  }
+
+loadTool :: Tool LoadRequest LoadResponse
+loadTool =
+  Tool
+    { toolName = "load"
+    , toolSummary = "Load an Agda source file." -- TODO(jackson)
+    , toolDescription = "Load and type-check an Agda source file."
+    , toolRender = renderLoadResponse
+    }
+
+giveTool :: Tool GiveRequest GiveResponse
+giveTool =
+  Tool
+    { toolName = "give"
+    , toolSummary = "Fill a goal with an expression." -- TODO(jackson)
+    , toolDescription =
+        "Fill goals of a loaded Agda file by writing expressions into them. The gives are all-or-nothing and run in order. If one is rejected, no edits are written and the load ID stays valid. If all are accepted, the file is rewritten and reloaded, and the reload issues a new load ID with fresh goal IDs." -- TODO(jackson)
+    , toolRender = renderGiveResponse
+    }
+
+loadPathHelp :: Text
+loadPathHelp = "The Agda source file to load."
+
+loadArgumentsHelp :: Text
+loadArgumentsHelp = "Agda command-line arguments for this load." -- TODO(jackson)
+
 instance HasCodec LoadRequest where
   codec =
     object "LoadRequest" $
       LoadRequest
-        <$> requiredField "path" "The Agda source file to load." .= loadPath
-        <*> optionalFieldWithOmittedDefault
-          "arguments"
-          []
-          "Agda command-line arguments for this load." -- TODO(jackson)
+        <$> requiredField "path" loadPathHelp .= loadPath
+        <*> optionalFieldWithOmittedDefault "arguments" [] loadArgumentsHelp
           .= loadArguments
 
 instance HasCodec LoadResponse where
@@ -261,11 +300,20 @@ snapshotRefusalCodec =
   message :: JSONObjectCodec Text
   message = requiredField "message" "Why the file could not be read." -- TODO(jackson)
 
+giveLoadIdHelp :: Text
+giveLoadIdHelp = "The load whose goals to fill." -- TODO(jackson)
+
+giveGoalHelp :: Text
+giveGoalHelp = "The goal to fill." -- TODO(jackson)
+
+giveExpressionHelp :: Text
+giveExpressionHelp = "The Agda expression to write into the goal." -- TODO(jackson)
+
 instance HasCodec GiveRequest where
   codec =
     object "GiveRequest" $
       GiveRequest
-        <$> requiredFieldWith "load_id" loadIdCodec "The load whose goals to fill." -- TODO(jackson)
+        <$> requiredFieldWith "load_id" loadIdCodec giveLoadIdHelp
           .= giveLoadId
         <*> requiredFieldWith
           "gives"
@@ -277,7 +325,7 @@ instance HasCodec GiveItem where
   codec =
     object "GiveItem" $
       GiveItem
-        <$> requiredFieldWith "goal" goalIdCodec "The goal to fill." -- TODO(jackson)
+        <$> requiredFieldWith "goal" goalIdCodec giveGoalHelp
           .= giveItemGoalId
         <*> optionalFieldWithOmittedDefaultWith
           "action"
@@ -285,7 +333,7 @@ instance HasCodec GiveItem where
           GiveItemActionGive
           "Whether to give the expression or refine the goal with it." -- TODO(jackson)
           .= giveItemAction
-        <*> requiredField "expression" "The Agda expression to write into the goal." -- TODO(jackson)
+        <*> requiredField "expression" giveExpressionHelp
           .= giveItemExpression
    where
     action :: JSONCodec GiveItemAction
