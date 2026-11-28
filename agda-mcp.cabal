@@ -59,9 +59,12 @@ library protocol-tools
   hs-source-dirs: protocol-tools
   exposed-modules:
     AgdaMCP.Protocol.Tools
+    AgdaMCP.Protocol.Tools.Schema
   build-depends:
+      aeson,
       agda-mcp:model,
       autodocodec,
+      autodocodec-schema,
       base >= 4.18 && < 5,
       text,
       unordered-containers
