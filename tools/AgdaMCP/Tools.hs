@@ -23,8 +23,6 @@ import Control.Monad.State.Strict (
   runStateT,
  )
 import Data.Foldable (toList, traverse_)
-import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
@@ -66,7 +64,8 @@ import AgdaMCP.Protocol.Tools (
   LoadResponse (..),
   SnapshotRefusal (..),
  )
-import AgdaMCP.Tools.Snapshots (Snapshot (..))
+import AgdaMCP.Tools.Snapshots (Snapshot (..), Snapshots)
+import AgdaMCP.Tools.Snapshots qualified as Snapshots
 import AgdaMCP.Tools.Source (
   SourceRefusal (..),
   SourceUnwritable (..),
@@ -77,7 +76,7 @@ import AgdaMCP.Tools.Source (
 
 data ToolState = ToolState
   { toolInteractionState :: !InteractionState
-  , toolSnapshots :: !(Map LoadId Snapshot)
+  , toolSnapshots :: !Snapshots
   , toolNonce :: !Natural
   , toolLoadsIssued :: !Natural
   }
@@ -89,7 +88,7 @@ newToolState arguments = do
   -- Having a nonce prevents load IDs from other daemons from accidentally
   -- referencing snapshots from this daemon.
   nonce <- uniformRM (0, 0xffffff) globalStdGen
-  fmap (\state -> ToolState state Map.empty nonce 0)
+  fmap (\state -> ToolState state Snapshots.empty nonce 0)
     <$> newInteractionState arguments
 
 load :: LoadRequest -> ToolM LoadResponse
@@ -142,7 +141,7 @@ load (LoadRequest path arguments) = do
     modify' $ \state ->
       state
         { toolSnapshots =
-            Map.insert
+            Snapshots.insert
               loadId
               Snapshot
                 { snapshotInteractionState = toolInteractionState state
@@ -196,8 +195,6 @@ give (GiveRequest loadId items) = do
             Left unwritable ->
               pure $ GiveResponseWriteFailed $ sourceUnwritableMessage unwritable
             Right () -> do
-              modify' $ \state ->
-                state {toolSnapshots = Map.delete loadId $ toolSnapshots state}
               GiveResponseApplied edits
                 <$> load
                   (LoadRequest (snapshotPath snapshot) (snapshotArguments snapshot))
@@ -263,7 +260,7 @@ give (GiveRequest loadId items) = do
 
 checkedSnapshot :: LoadId -> ToolM (Either SnapshotRefusal (Snapshot, Text))
 checkedSnapshot loadId = do
-  found <- gets $ Map.lookup loadId . toolSnapshots
+  found <- gets $ Snapshots.lookup loadId . toolSnapshots
   case found of
     Nothing -> pure $ Left SnapshotRefusalUnknownLoadId
     Just snapshot -> do

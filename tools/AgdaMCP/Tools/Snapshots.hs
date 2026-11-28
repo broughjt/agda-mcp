@@ -32,8 +32,16 @@ empty :: Snapshots
 empty = Snapshots {byLoadId = Map.empty, byPath = Map.empty}
 
 lookup :: LoadId -> Snapshots -> Maybe Snapshot
-lookup = error "not implemented"
+lookup loadId = Map.lookup loadId . byLoadId
 
--- | Replaces the snapshot of the same file, if there is one.
 insert :: LoadId -> Snapshot -> Snapshots -> Snapshots
-insert = error "not implemented"
+insert loadId snapshot (Snapshots loadIds paths) =
+  Snapshots
+    { byLoadId =
+        Map.insert loadId snapshot $
+          maybe loadIds (flip Map.delete loadIds) $
+            Map.lookup path paths
+    , byPath = Map.insert path loadId paths
+    }
+ where
+  path = snapshotPath snapshot

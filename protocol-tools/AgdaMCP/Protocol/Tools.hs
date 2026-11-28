@@ -620,9 +620,9 @@ renderNonFatalError (NonFatalError (_, message)) =
 
 renderSnapshotRefusal :: SnapshotRefusal -> Text
 renderSnapshotRefusal SnapshotRefusalUnknownLoadId =
-  "Unknown load ID. The server that issued it may have restarted, or a give \
-  \may have replaced that load. Load the file again, then use the load ID and \
-  \goal IDs from that load result."
+  "Unknown load ID. The server that issued it may have restarted, or a later \
+  \load or give of the same file may have replaced it. Load the file again, \
+  \then use the load ID and goal IDs from that load result."
 renderSnapshotRefusal SnapshotRefusalSourceChanged =
   "The file on disk no longer matches the source Agda checked. Load the file \
   \again, then use the load ID and goal IDs from that load result."
