@@ -308,76 +308,80 @@ parserInformation =
 
 invocationParser :: Parser Invocation
 invocationParser =
-  subparser $
-    metavar "VERB"
-      <> toolSubcommand
-        loadTool
-        [ "agdai load src/Foo.agda"
-        , "agdai load src/Foo.agda -- --safe --include-path=src"
-        ]
-        ( fmap Load $
-            LoadRequest
-              <$> strArgument (metavar "PATH" <> help (Text.unpack loadPathHelp))
-              <*> many
-                ( strArgument $
-                    metavar "AGDA_ARGUMENTS..."
-                      <> help (Text.unpack loadArgumentsHelp)
-                )
-        )
-      <> toolSubcommand
-        giveTool
-        [ "agdai give 0b7da0-6 0 'suc (m + n)'"
-        , "agdai give 0b7da0-6 1 --refine suc"
-        , "echo '[{\"goal\": 0, \"expression\": \"zero\"},"
-        , "       {\"goal\": 1, \"action\": \"refine\", \"expression\": \"suc\"}]' |"
-        , "  agdai give 0b7da0-6 --stdin"
-        ]
-        ( Give
-            <$> argument
-              (eitherReader $ parseLoadId . Text.pack)
-              (metavar "LOAD_ID" <> help (Text.unpack giveLoadIdHelp))
-            <*> ( flag'
-                    GiveInputStdin
-                    ( long "stdin"
-                        <> help
-                          "Read the goals to fill from standard input, as a JSON array of objects with a goal, an expression and an optional action." -- TODO(jackson)
+  -- `--json` is accepted both before and after the verb.
+  (\json (Invocation json' verb') -> Invocation (json || json') verb')
+    <$> jsonSwitch
+    <*> subparser
+      ( metavar "VERB"
+          <> toolSubcommand
+            loadTool
+            [ "agdai load src/Foo.agda"
+            , "agdai load src/Foo.agda -- --safe --include-path=src"
+            ]
+            ( fmap Load $
+                LoadRequest
+                  <$> strArgument (metavar "PATH" <> help (Text.unpack loadPathHelp))
+                  <*> many
+                    ( strArgument $
+                        metavar "AGDA_ARGUMENTS..."
+                          <> help (Text.unpack loadArgumentsHelp)
                     )
-                    <|> fmap
-                      GiveInputItem
-                      ( GiveItem
-                          <$> argument
-                            (GoalId <$> auto)
-                            (metavar "GOAL" <> help (Text.unpack giveGoalHelp))
-                          <*> flag
-                            GiveItemActionGive
-                            GiveItemActionRefine
-                            ( long "refine"
-                                <> help
-                                  "Refine the goal with the expression: apply it and leave new goals for its missing arguments."
-                            )
-                          <*> strArgument
-                            ( metavar "EXPRESSION"
-                                <> help (Text.unpack giveExpressionHelp)
-                            )
-                      )
-                )
-        )
-      <> subcommand
-        "status"
-        "Report whether the daemon is running."
-        (pure Status)
-      <> subcommand
-        "stop"
-        "Ask the daemon to exit."
-        (pure Stop)
-      <> subcommand
-        "schema"
-        "Print the JSON Schema of a verb's --json output." -- TODO(jackson)
-        ( Schema
-            <$> argument
-              (eitherReader parseSchemaSubject)
-              (metavar "VERB" <> help "The verb whose output to describe.") -- TODO(jackson)
-        )
+            )
+          <> toolSubcommand
+            giveTool
+            [ "agdai give 0b7da0-6 0 'suc (m + n)'"
+            , "agdai give 0b7da0-6 1 --refine suc"
+            , "echo '[{\"goal\": 0, \"expression\": \"zero\"},"
+            , "       {\"goal\": 1, \"action\": \"refine\", \"expression\": \"suc\"}]' |"
+            , "  agdai give 0b7da0-6 --stdin"
+            ]
+            ( Give
+                <$> argument
+                  (eitherReader $ parseLoadId . Text.pack)
+                  (metavar "LOAD_ID" <> help (Text.unpack giveLoadIdHelp))
+                <*> ( flag'
+                        GiveInputStdin
+                        ( long "stdin"
+                            <> help
+                              "Read the goals to fill from standard input, as a JSON array of objects with a goal, an expression and an optional action." -- TODO(jackson)
+                        )
+                        <|> fmap
+                          GiveInputItem
+                          ( GiveItem
+                              <$> argument
+                                (GoalId <$> auto)
+                                (metavar "GOAL" <> help (Text.unpack giveGoalHelp))
+                              <*> flag
+                                GiveItemActionGive
+                                GiveItemActionRefine
+                                ( long "refine"
+                                    <> help
+                                      "Refine the goal with the expression: apply it and leave new goals for its missing arguments."
+                                )
+                              <*> strArgument
+                                ( metavar "EXPRESSION"
+                                    <> help (Text.unpack giveExpressionHelp)
+                                )
+                          )
+                    )
+            )
+          <> subcommand
+            "status"
+            "Report whether the daemon is running."
+            (pure Status)
+          <> subcommand
+            "stop"
+            "Ask the daemon to exit."
+            (pure Stop)
+          <> subcommand
+            "schema"
+            "Print the JSON Schema of a verb's --json output." -- TODO(jackson)
+            ( Schema
+                <$> argument
+                  (eitherReader parseSchemaSubject)
+                  (metavar "VERB" <> help "The verb whose output to describe.") -- TODO(jackson)
+            )
+      )
  where
   subcommand name summary = verb name (progDesc summary)
   toolSubcommand ::
