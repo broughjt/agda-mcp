@@ -183,7 +183,6 @@ executable agda-mcp
       agda-mcp:protocol-tools,
       agda-mcp:tools,
       autodocodec,
-      autodocodec-schema,
       base >= 4.18 && < 5,
       mcp-server >= 0.3.0.1 && < 0.4,
       mtl,

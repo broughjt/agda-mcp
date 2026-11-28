@@ -8,6 +8,7 @@ import Autodocodec.Schema (
   JSONSchema (..),
   KeyRequirement (..),
   ObjectSchema (..),
+  jsonSchemaViaCodec,
  )
 import Data.Aeson (Object, ToJSON, Value (String), (.=))
 import Data.Aeson.Key qualified as Key
@@ -56,7 +57,7 @@ import Data.Text (Text)
 -- about near and far ends up on your face".
 
 codecSchema :: forall a. (HasCodec a) => Object
-codecSchema = error "not implemented"
+codecSchema = schemaKeywords $ jsonSchemaViaCodec @a
 
 -- This roughly tracks the conversion from @JSONSchema@ to JSON here:
 -- https://hackage.haskell.org/package/autodocodec-schema-0.2.0.1/docs/src/Autodocodec.Schema.html#line-87

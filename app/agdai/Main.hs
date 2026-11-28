@@ -28,7 +28,7 @@ import Control.Exception (
  )
 import Control.Monad (guard, void, when)
 import Crypto.Hash.SHA256 qualified as SHA256
-import Data.Aeson (eitherDecodeStrict)
+import Data.Aeson (Object, eitherDecodeStrict)
 import Data.Aeson.Text (encodeToLazyText)
 import Data.Aeson.Types (parseEither)
 import Data.ByteString (ByteString)
@@ -132,11 +132,14 @@ import AgdaMCP.Protocol (
   GiveItem (..),
   GiveItemAction (..),
   GiveRequest (..),
+  GiveResponse,
   LoadId,
   LoadRequest (..),
+  LoadResponse,
   StatusRequest (..),
   StatusResponse (..),
   StopRequest (..),
+  codecSchema,
   parseLoadId,
   renderGiveResponse,
   renderLoadResponse,
@@ -184,11 +187,10 @@ main = do
   exitWith $ outcomeExitCode outcome
 
 runCommand :: Invocation -> IO (Text, Outcome)
-runCommand (Invocation json verb) = do
-  root <- findProjectRoot =<< getCurrentDirectory
-  daemon <- locateDaemon root
+runCommand (Invocation json verb) =
   case verb of
     Load request -> do
+      daemon <- findProjectDaemon
       -- Our current working directory and the daemon's working directory are
       -- not going to be the same, so we need to make relative paths absolute to
       -- avoid basing relative paths from the wrong directory.
@@ -196,6 +198,7 @@ runCommand (Invocation json verb) = do
       (,Success) . render renderLoadResponse json
         <$> withDaemon daemon (flip Client.load request {loadPath = path})
     Give loadId input -> do
+      daemon <- findProjectDaemon
       items <- case input of
         GiveInputItem item -> pure $ Right $ item :| []
         GiveInputStdin ->
@@ -211,17 +214,25 @@ runCommand (Invocation json verb) = do
           (,Success) . render renderGiveResponse json
             <$> withDaemon daemon (flip Client.give $ GiveRequest loadId items')
     Status -> do
+      daemon <- findProjectDaemon
       status <-
-        StatusOutput root . fmap statusPid
+        StatusOutput (daemonRoot daemon) . fmap statusPid
           <$> withRunningDaemon daemon (flip Client.status StatusRequest)
       pure
         ( render renderStatusOutput json status
         , bool NoDaemon Success $ isJust $ statusOutputPid status
         )
-    Stop ->
-      (,Success) . render renderStopOutput json . StopOutput root . isJust
+    Stop -> do
+      daemon <- findProjectDaemon
+      (,Success)
+        . render renderStopOutput json
+        . StopOutput (daemonRoot daemon)
+        . isJust
         <$> withRunningDaemon daemon (flip Client.stop StopRequest)
-    Schema _subject -> error "not implemented"
+    Schema subject ->
+      pure (Text.Lazy.toStrict . encodeToLazyText $ subjectSchema subject, Success)
+ where
+  findProjectDaemon = locateDaemon =<< findProjectRoot =<< getCurrentDirectory
 
 -- Command line parsing
 
@@ -342,7 +353,10 @@ invocationParser =
   subcommand name summary parser =
     command name $
       info (helper <*> (Invocation <$> jsonSwitch <*> parser)) (progDesc summary)
-  jsonSwitch = switch $ long "json" <> help "print the output as JSON"
+  jsonSwitch =
+    switch $
+      long "json"
+        <> help "print the output as JSON, described by `agdai schema VERB`" -- TODO(jackson)
 
 parseSchemaSubject :: String -> Either String SchemaSubject
 parseSchemaSubject "load" = Right SchemaLoad
@@ -350,6 +364,12 @@ parseSchemaSubject "give" = Right SchemaGive
 parseSchemaSubject "status" = Right SchemaStatus
 parseSchemaSubject "stop" = Right SchemaStop
 parseSchemaSubject verb = Left $ "no verb named " <> verb <> " has JSON output"
+
+subjectSchema :: SchemaSubject -> Object
+subjectSchema SchemaLoad = codecSchema @LoadResponse
+subjectSchema SchemaGive = codecSchema @GiveResponse
+subjectSchema SchemaStatus = codecSchema @StatusOutput
+subjectSchema SchemaStop = codecSchema @StopOutput
 
 -- Output
 

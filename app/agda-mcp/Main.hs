@@ -4,7 +4,6 @@
 module Main (main) where
 
 import Autodocodec (HasCodec, parseJSONViaCodec)
-import Autodocodec.Schema (jsonSchemaViaCodec)
 import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
 import Control.Exception (Exception, catch, throwIO)
 import Control.Monad.State.Strict (runStateT)
@@ -64,7 +63,7 @@ import AgdaMCP.Protocol.Tools (
   renderGiveResponse,
   renderLoadResponse,
  )
-import AgdaMCP.Protocol.Tools.Schema (schemaKeywords)
+import AgdaMCP.Protocol.Tools.Schema qualified as JSONSchema
 import AgdaMCP.Tools qualified as Tools
 
 main :: IO ()
@@ -173,5 +172,4 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
 -- Schema conversion
 
 codecSchema :: forall a. (HasCodec a) => Schema
-codecSchema =
-  Schema Nothing . SchemaRaw . schemaKeywords $ jsonSchemaViaCodec @a
+codecSchema = Schema Nothing . SchemaRaw $ JSONSchema.codecSchema @a
