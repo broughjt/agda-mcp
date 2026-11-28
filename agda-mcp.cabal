@@ -195,6 +195,7 @@ executable agda-mcp
       -Wpartial-fields
       -Wredundant-constraints
       -threaded
+      -rtsopts
 
 executable agdai
   main-is: Main.hs
@@ -227,6 +228,7 @@ executable agdai
       -Wpartial-fields
       -Wredundant-constraints
       -threaded
+      -rtsopts
 
 executable agdai-daemon
   main-is: Main.hs
@@ -254,3 +256,4 @@ executable agdai-daemon
       -Wpartial-fields
       -Wredundant-constraints
       -threaded
+      -rtsopts
