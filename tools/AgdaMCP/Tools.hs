@@ -39,7 +39,6 @@ import AgdaMCP.Interaction.Commands.Context qualified as Context
 import AgdaMCP.Interaction.Commands.Give qualified as Interaction.Give
 import AgdaMCP.Interaction.Commands.Load qualified as Interaction.Load
 import AgdaMCP.Interaction.Commands.Refine qualified as Interaction.Refine
-import AgdaMCP.Interaction.Source (SourceHash)
 import AgdaMCP.Model (
   ContextEntry,
   GiveAction (..),
@@ -67,6 +66,7 @@ import AgdaMCP.Protocol.Tools (
   LoadResponse (..),
   SnapshotRefusal (..),
  )
+import AgdaMCP.Tools.Snapshots (Snapshot (..))
 import AgdaMCP.Tools.Source (
   SourceRefusal (..),
   SourceUnwritable (..),
@@ -80,13 +80,6 @@ data ToolState = ToolState
   , toolSnapshots :: !(Map LoadId Snapshot)
   , toolNonce :: !Natural
   , toolLoadsIssued :: !Natural
-  }
-
-data Snapshot = Snapshot
-  { snapshotInteractionState :: !InteractionState
-  , snapshotPath :: !FilePath
-  , snapshotSourceHash :: !SourceHash
-  , snapshotArguments :: ![Text]
   }
 
 type ToolM = StateT ToolState IO

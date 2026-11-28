@@ -74,6 +74,7 @@ library tools
   hs-source-dirs: tools
   exposed-modules:
     AgdaMCP.Tools
+    AgdaMCP.Tools.Snapshots
     AgdaMCP.Tools.Source
   build-depends:
       agda-mcp:interaction,
