@@ -3,7 +3,7 @@
 module Test.Interaction (tests) where
 
 import Control.Monad.IO.Class (liftIO)
-import Control.Monad.State (evalStateT)
+import Control.Monad.State.Strict (evalStateT)
 import Data.Char (isDigit)
 import Data.Functor (void)
 import Data.List.NonEmpty (NonEmpty (..))

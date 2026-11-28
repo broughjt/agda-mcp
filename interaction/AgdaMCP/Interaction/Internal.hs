@@ -33,7 +33,8 @@ import Agda.Utils.Atomic (newAtomic, readAtomic)
 import Agda.Utils.Hash (Hash)
 import Control.Concurrent.STM (newTChanIO, newTVarIO)
 import Control.Monad.Error.Class (catchError, throwError)
-import Control.Monad.State (StateT (..), gets)
+import Control.Monad.State qualified as Lazy (runStateT)
+import Control.Monad.State.Strict (StateT (..), gets)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
@@ -105,7 +106,7 @@ runCommandM action =
     let tcState0 =
           tcState {stPersistentState = persistent {stPersistentSession = session}}
     ((result, commandState'), tcState') <-
-      runTCM initEnv tcState0 $ runStateT action commandState
+      runTCM initEnv tcState0 $ Lazy.runStateT action commandState
     pure (result, InteractionState tcState' commandState')
 
 -- During @runInteraction@, the file path passed in the request is checked

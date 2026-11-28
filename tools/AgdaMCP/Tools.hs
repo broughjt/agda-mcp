@@ -14,8 +14,14 @@ import Control.Exception (Exception, throwIO)
 import Control.Monad (when)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
-import Control.Monad.State qualified as Lazy (evalStateT, runStateT)
-import Control.Monad.State.Strict (StateT, gets, lift, modify')
+import Control.Monad.State.Strict (
+  StateT,
+  evalStateT,
+  gets,
+  lift,
+  modify',
+  runStateT,
+ )
 import Data.Foldable (toList, traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -168,7 +174,7 @@ give (GiveRequest loadId items) = do
         liftIO $
           -- TODO: Should we write a version of liftInteraction that discards the
           -- state update?
-          Lazy.evalStateT
+          evalStateT
             ( runExceptT $
                 (liftEither $ traverse_ validateItem indexedItems)
                   *> traverse runItem indexedItems
@@ -280,7 +286,7 @@ checkedSnapshot loadId = do
 liftInteraction :: InteractionM a -> ToolM a
 liftInteraction action = do
   (result, interactionState) <-
-    liftIO . Lazy.runStateT action =<< gets toolInteractionState
+    liftIO . runStateT action =<< gets toolInteractionState
   modify' $ \state -> state {toolInteractionState = interactionState}
   pure result
 

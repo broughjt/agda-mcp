@@ -8,7 +8,7 @@ module Test.Harness (
   withStagedFiles,
 ) where
 
-import Control.Monad.State (runStateT)
+import Control.Monad.State.Strict (runStateT)
 import Data.Text qualified as Text
 import System.Directory (
   copyFile,
