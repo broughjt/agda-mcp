@@ -282,7 +282,12 @@ parserInformation =
         <> footerDoc
           ( Just $
               Pretty.vsep
-                [ "Exit status:"
+                [ "Output:"
+                , Pretty.indent 2 . Pretty.fillSep . map Pretty.pretty $
+                    Text.words
+                      "By default, agdai prints plain text formatted similarly to the Agda Emacs interface. With --json, it prints a JSON object instead. The JSON Schemas for these objects can be viewed with `agdai schema <subcommand>`."
+                , mempty
+                , "Exit status:"
                 , Pretty.indent 2 . Pretty.vsep $
                     map
                       ( \(code, text) ->
