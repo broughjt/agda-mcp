@@ -20,15 +20,16 @@
     "agda-stdlib": {
       "flake": false,
       "locked": {
-        "lastModified": 1794493113,
-        "narHash": "sha256-7S33AAp0DjSZD/x2Y6qH7gGSJmzmHgal6+fv/8l3kOc=",
+        "lastModified": 1794905988,
+        "narHash": "sha256-7TFjdpqG6tv6qTtWdaGhVXXR7RJYL1R4QlKkYaWdVvI=",
         "owner": "agda",
         "repo": "agda-stdlib",
-        "rev": "6fea0ccf24ac21187b4a9f71641af9e00b508c71",
+        "rev": "ac7c79b24ecf16cf82decc872d2690c2ee9d8498",
         "type": "github"
       },
       "original": {
         "owner": "agda",
+        "ref": "v2.4.1",
         "repo": "agda-stdlib",
         "type": "github"
       }

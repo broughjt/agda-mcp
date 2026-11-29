@@ -9,7 +9,7 @@
       flake = false;
     };
     agda-stdlib = {
-      url = "github:agda/agda-stdlib";
+      url = "github:agda/agda-stdlib/v2.4.1";
       flake = false;
     };
   };
@@ -72,7 +72,7 @@
         agdaPackages = (pkgs.agdaPackages.override { inherit (haskellPackages) Agda; }).overrideScope (
           final: prev: {
             standard-library = prev.standard-library.overrideAttrs {
-              version = "3.0-unstable";
+              version = "2.4.1";
               src = agda-stdlib;
             };
           }
