@@ -27,9 +27,12 @@ import MCP.Server (
   Outcome (..),
   Schema (..),
   SchemaType (..),
+  ToolAnnotations (..),
   ToolCallHandler,
+  ToolDefinition (..),
   ToolListHandler,
   ToolResult (..),
+  defaultToolAnnotations,
   mkToolDefinition,
   noHandlers,
   runMcpServerStdio,
@@ -130,14 +133,32 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
   listTools :: ToolListHandler
   listTools _ =
     pure
-      [ mkToolDefinition
-          (toolName loadTool)
-          (toolDescription loadTool)
-          (codecSchema @LoadRequest)
-      , mkToolDefinition
-          (toolName giveTool)
-          (toolDescription giveTool)
-          (codecSchema @GiveRequest)
+      [ ( mkToolDefinition
+            (toolName loadTool)
+            (toolDescription loadTool)
+            (codecSchema @LoadRequest)
+        )
+          { toolDefinitionAnnotations =
+              Just
+                defaultToolAnnotations
+                  { toolReadOnlyHint = Just True
+                  , toolOpenWorldHint = Just False
+                  }
+          }
+      , ( mkToolDefinition
+            (toolName giveTool)
+            (toolDescription giveTool)
+            (codecSchema @GiveRequest)
+        )
+          { toolDefinitionAnnotations =
+              Just
+                defaultToolAnnotations
+                  { toolReadOnlyHint = Just False
+                  , toolDestructiveHint = Just True
+                  , toolIdempotentHint = Just False
+                  , toolOpenWorldHint = Just False
+                  }
+          }
       ]
 
   callTool :: ToolCallHandler
