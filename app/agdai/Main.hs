@@ -136,6 +136,8 @@ import Text.Printf (printf)
 import JSONRPC (JSONRPCErrorInfo (JSONRPCErrorInfo))
 
 import AgdaMCP.Protocol (
+  CheckRequest (..),
+  CheckResponse,
   GiveItem (..),
   GiveItemAction (..),
   GiveRequest (..),
@@ -151,6 +153,8 @@ import AgdaMCP.Protocol (
   TimedRequest (..),
   TimedResponse,
   Tool (..),
+  checkExpressionHelp,
+  checkTool,
   codecSchema,
   defaultNormalization,
   defaultTimeout,
@@ -246,6 +250,10 @@ runCommand (Invocation json command') =
       daemon <- findProjectDaemon
       (,Success) . render (toolRender goalTool) json
         <$> withDaemon daemon (flip Client.goal request)
+    Check request -> do
+      daemon <- findProjectDaemon
+      (,Success) . render (toolRender checkTool) json
+        <$> withDaemon daemon (flip Client.check request)
     Status -> do
       daemon <- findProjectDaemon
       status <-
@@ -280,6 +288,7 @@ data Command
   = Load (TimedRequest LoadRequest)
   | Give (TimedRequest (LoadId, GiveInput))
   | Goal (TimedRequest GoalRequest)
+  | Check (TimedRequest CheckRequest)
   | Status
   | Stop
   | Schema SchemaSubject
@@ -289,6 +298,7 @@ data SchemaSubject
   = SchemaLoad
   | SchemaGive
   | SchemaGoal
+  | SchemaCheck
   | SchemaStatus
   | SchemaStop
   deriving (Eq, Show)
@@ -403,6 +413,21 @@ invocationParser =
                   <*> goalArgument
                   <*> normalizationOption
             )
+          <> toolSubcommand
+            checkTool
+            [ "agdai check 0b7da0-6 0 'suc (m + n)'"
+            , "agdai check 0b7da0-6 0 'suc (m + n)' --normalization normalized"
+            ]
+            ( fmap Check . timedParser $
+                CheckRequest
+                  <$> loadIdArgument
+                  <*> goalArgument
+                  <*> normalizationOption
+                  <*> strArgument
+                    ( metavar "EXPRESSION"
+                        <> help (Text.unpack checkExpressionHelp)
+                    )
+            )
           <> subcommand
             "status"
             "Report whether the daemon is running."
@@ -489,6 +514,7 @@ parseSchemaSubject :: String -> Either String SchemaSubject
 parseSchemaSubject "load" = Right SchemaLoad
 parseSchemaSubject "give" = Right SchemaGive
 parseSchemaSubject "goal" = Right SchemaGoal
+parseSchemaSubject "check" = Right SchemaCheck
 parseSchemaSubject "status" = Right SchemaStatus
 parseSchemaSubject "stop" = Right SchemaStop
 parseSchemaSubject name = Left $ "no subcommand named " <> name <> " has JSON output"
@@ -497,6 +523,7 @@ subjectSchema :: SchemaSubject -> Object
 subjectSchema SchemaLoad = codecSchema @(TimedResponse LoadResponse)
 subjectSchema SchemaGive = codecSchema @(TimedResponse GiveResponse)
 subjectSchema SchemaGoal = codecSchema @(TimedResponse GoalResponse)
+subjectSchema SchemaCheck = codecSchema @(TimedResponse CheckResponse)
 subjectSchema SchemaStatus = codecSchema @StatusOutput
 subjectSchema SchemaStop = codecSchema @StopOutput
 

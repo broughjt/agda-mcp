@@ -9,6 +9,7 @@ module AgdaMCP.Protocol.Client (
   load,
   give,
   goal,
+  check,
 ) where
 
 import Autodocodec (HasCodec, parseJSONViaCodec, toJSONViaCodec)
@@ -38,6 +39,8 @@ import System.IO (Handle, hFlush, hIsEOF)
 import System.IO.Error (isResourceVanishedError)
 
 import AgdaMCP.Protocol (
+  CheckRequest,
+  CheckResponse,
   GiveRequest,
   GiveResponse,
   GoalRequest,
@@ -92,6 +95,10 @@ give connection = call connection Give
 goal ::
   Handle -> TimedRequest GoalRequest -> IO (TimedResponse GoalResponse)
 goal connection = call connection Goal
+
+check ::
+  Handle -> TimedRequest CheckRequest -> IO (TimedResponse CheckResponse)
+check connection = call connection Check
 
 call ::
   (HasCodec request, HasCodec response) =>

@@ -61,11 +61,13 @@ import System.IO (
  )
 
 import AgdaMCP.Protocol.Tools (
+  CheckRequest,
   GiveRequest,
   GoalRequest,
   LoadRequest,
   TimedRequest,
   Tool (..),
+  checkTool,
   giveTool,
   goalTool,
   loadTool,
@@ -175,6 +177,19 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
                   , toolOpenWorldHint = Just False
                   }
           }
+      , ( mkToolDefinition
+            (toolName checkTool)
+            (toolDescription checkTool)
+            (codecSchema @(TimedRequest CheckRequest))
+        )
+          { toolDefinitionAnnotations =
+              Just
+                defaultToolAnnotations
+                  { toolReadOnlyHint = Just True
+                  , toolIdempotentHint = Just True
+                  , toolOpenWorldHint = Just False
+                  }
+          }
       ]
 
   callTool :: ToolCallHandler
@@ -184,6 +199,8 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
     | name == toolName giveTool = call giveTool $ runTool . Tools.give
     | name == toolName goalTool =
         call goalTool $ runTool . Tools.timed Tools.goal
+    | name == toolName checkTool =
+        call checkTool $ runTool . Tools.timed Tools.check
     | otherwise = pure $ Left $ UnknownTool name
    where
     call ::

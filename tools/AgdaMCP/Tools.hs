@@ -10,6 +10,7 @@ module AgdaMCP.Tools (
   load,
   give,
   goal,
+  check,
 ) where
 
 import Control.Exception (Exception, throwIO)
@@ -40,6 +41,7 @@ import AgdaMCP.Interaction (
 import AgdaMCP.Interaction.Commands.Context qualified as Context
 import AgdaMCP.Interaction.Commands.Give qualified as Interaction.Give
 import AgdaMCP.Interaction.Commands.Goal qualified as Interaction.Goal
+import AgdaMCP.Interaction.Commands.GoalCheck qualified as Interaction.GoalCheck
 import AgdaMCP.Interaction.Commands.Load qualified as Interaction.Load
 import AgdaMCP.Interaction.Commands.Refine qualified as Interaction.Refine
 import AgdaMCP.Model (
@@ -55,6 +57,8 @@ import AgdaMCP.Model (
   Span,
  )
 import AgdaMCP.Protocol.Tools (
+  CheckRequest (..),
+  CheckResponse (..),
   GiveEdit (..),
   GiveEditKind (..),
   GiveItem (..),
@@ -301,6 +305,27 @@ goal (GoalRequest loadId goalId' normalization) = do
         Left (GoalUnknownId unknownId) -> GoalResponseUnknownGoal unknownId
         Left (GoalFailed failure) -> GoalResponseError failure
         Right report -> GoalResponseOk goalId' normalization report
+
+check :: CheckRequest -> ToolM CheckResponse
+check (CheckRequest loadId goalId' normalization expression) = do
+  found <- checkedSnapshot loadId
+  case found of
+    Left refusal -> pure $ CheckResponseRefused refusal
+    Right (snapshot, _)
+      | Text.null $ Text.strip expression -> pure CheckResponseBlankExpression
+      | otherwise -> do
+          response <-
+            runFromSnapshot snapshot $
+              Interaction.GoalCheck.goalCheck
+                Interaction.GoalCheck.Request
+                  { Interaction.GoalCheck.requestNormalization = normalization
+                  , Interaction.GoalCheck.requestGoalId = goalId'
+                  , Interaction.GoalCheck.requestExpression = expression
+                  }
+          pure $ case response of
+            Left (GoalUnknownId unknownId) -> CheckResponseUnknownGoal unknownId
+            Left (GoalFailed failure) -> CheckResponseError goalId' failure
+            Right (_, elaborated) -> CheckResponseOk goalId' elaborated
 
 checkedSnapshot :: LoadId -> ToolM (Either SnapshotRefusal (Snapshot, Text))
 checkedSnapshot loadId = do

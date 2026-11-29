@@ -20,12 +20,15 @@ module AgdaMCP.Protocol (
   GiveResponse (..),
   GoalRequest (..),
   GoalResponse (..),
+  CheckRequest (..),
+  CheckResponse (..),
   TimedRequest (..),
   TimedResponse (..),
   Tool (..),
   loadTool,
   giveTool,
   goalTool,
+  checkTool,
   timeoutHelp,
   defaultTimeout,
   loadPathHelp,
@@ -33,6 +36,7 @@ module AgdaMCP.Protocol (
   loadIdHelp,
   goalHelp,
   giveExpressionHelp,
+  checkExpressionHelp,
   normalizationHelp,
   defaultNormalization,
   renderNormalization,
@@ -51,6 +55,8 @@ import Autodocodec (
 import Data.Text (Text)
 
 import AgdaMCP.Protocol.Tools (
+  CheckRequest (..),
+  CheckResponse (..),
   GiveItem (..),
   GiveItemAction (..),
   GiveRequest (..),
@@ -64,6 +70,8 @@ import AgdaMCP.Protocol.Tools (
   TimedRequest (..),
   TimedResponse (..),
   Tool (..),
+  checkExpressionHelp,
+  checkTool,
   defaultNormalization,
   defaultTimeout,
   giveExpressionHelp,
@@ -89,6 +97,7 @@ data Method request response where
   Load :: Method (TimedRequest LoadRequest) (TimedResponse LoadResponse)
   Give :: Method (TimedRequest GiveRequest) (TimedResponse GiveResponse)
   Goal :: Method (TimedRequest GoalRequest) (TimedResponse GoalResponse)
+  Check :: Method (TimedRequest CheckRequest) (TimedResponse CheckResponse)
 
 methodName :: Method request response -> Text
 methodName Stop = "stop"
@@ -96,6 +105,7 @@ methodName Status = "status"
 methodName Load = "load"
 methodName Give = "give"
 methodName Goal = "goal"
+methodName Check = "check"
 
 data SomeMethod where
   SomeMethod ::
@@ -110,6 +120,7 @@ methods =
   , SomeMethod Load
   , SomeMethod Give
   , SomeMethod Goal
+  , SomeMethod Check
   ]
 
 data StopRequest = StopRequest

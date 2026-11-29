@@ -5,11 +5,13 @@ module AgdaMCP.Protocol.Tools (
   loadTool,
   giveTool,
   goalTool,
+  checkTool,
   loadPathHelp,
   loadArgumentsHelp,
   loadIdHelp,
   goalHelp,
   giveExpressionHelp,
+  checkExpressionHelp,
   normalizationHelp,
   defaultNormalization,
   timeoutHelp,
@@ -31,11 +33,14 @@ module AgdaMCP.Protocol.Tools (
   GiveEditKind (..),
   GoalRequest (..),
   GoalResponse (..),
+  CheckRequest (..),
+  CheckResponse (..),
   renderLoadResponse,
   renderLoadId,
   parseLoadId,
   renderGiveResponse,
   renderGoalResponse,
+  renderCheckResponse,
   renderNormalization,
   parseNormalization,
   renderSpan,
@@ -216,6 +221,22 @@ data GoalResponse
   | GoalResponseOk GoalId Normalization GoalReport
   deriving (Eq, Show)
 
+data CheckRequest = CheckRequest
+  { checkRequestLoadId :: LoadId
+  , checkRequestGoalId :: GoalId
+  , checkRequestNormalization :: Normalization
+  , checkRequestExpression :: Text
+  }
+  deriving (Eq, Show)
+
+data CheckResponse
+  = CheckResponseRefused SnapshotRefusal
+  | CheckResponseUnknownGoal GoalId
+  | CheckResponseBlankExpression
+  | CheckResponseError GoalId Error
+  | CheckResponseOk GoalId Text
+  deriving (Eq, Show)
+
 -- Tools
 
 data Tool request response = Tool
@@ -260,6 +281,16 @@ goalTool =
     , toolDescription =
         "Inspect an open goal of a loaded file without modifying anything. Reports the goal's type, its local context, its cubical boundary when the goal has one, and any unsolved constraints mentioning the goal. Types are rendered at the requested normalization. To try an expression at a goal, use check or infer instead."
     , toolRender = renderTimedResponse renderGoalResponse
+    }
+
+checkTool :: Tool (TimedRequest CheckRequest) (TimedResponse CheckResponse)
+checkTool =
+  Tool
+    { toolName = "check"
+    , toolSummary = "Check an expression against a goal's type."
+    , toolDescription =
+        "Check an expression against the type of an open goal. Nothing is modified, so use this as a dry run before give. The response states whether the expression checks, and on success reports the elaboration under \"Elaborates to:\". A failure is a normal result rather than a tool error. When the expression does not check, use infer to see its inferred type. The expression is parsed and checked in the goal's scope, so its errors carry positions in the file, counted from the goal's first character, where the expression would sit once given; give reports the same positions. The elaboration is rendered at the requested normalization. To just inspect the goal, use goal instead."
+    , toolRender = renderTimedResponse renderCheckResponse
     }
 
 timeoutHelp :: Text
@@ -690,6 +721,77 @@ instance HasCodec GoalResponse where
           "The unsolved constraints that mention the goal."
           .= goalReportConstraints
 
+checkExpressionHelp :: Text
+checkExpressionHelp = "The Agda expression to check against the goal."
+
+goalErrorCodec :: JSONObjectCodec (GoalId, Error)
+goalErrorCodec =
+  (,)
+    <$> requiredFieldWith "goal" goalIdCodec "The goal the expression was tried at."
+      .= fst
+    <*> errorCodec .= snd
+
+instance HasObjectCodec CheckRequest where
+  objectCodec =
+    CheckRequest
+      <$> requiredFieldWith "load_id" loadIdCodec loadIdHelp
+        .= checkRequestLoadId
+      <*> requiredFieldWith "goal" goalIdCodec goalHelp .= checkRequestGoalId
+      <*> optionalFieldWithOmittedDefaultWith
+        "normalization"
+        normalizationCodec
+        defaultNormalization
+        normalizationHelp
+        .= checkRequestNormalization
+      <*> requiredField "expression" checkExpressionHelp
+        .= checkRequestExpression
+
+instance HasCodec CheckResponse where
+  codec =
+    object "CheckResponse" $
+      discriminatedUnionCodec "kind" encoder $
+        HashMap.fromList
+          [
+            ( "refused"
+            , ("CheckResponseRefused", mapToDecoder CheckResponseRefused refusalCodec)
+            )
+          ,
+            ( "unknown_goal"
+            ,
+              ( "CheckResponseUnknownGoal"
+              , mapToDecoder CheckResponseUnknownGoal unknownGoalCodec
+              )
+            )
+          ,
+            ( "blank_expression"
+            , ("CheckResponseBlankExpression", pureCodec CheckResponseBlankExpression)
+            )
+          ,
+            ( "error"
+            , ("CheckResponseError", mapToDecoder (uncurry CheckResponseError) goalErrorCodec)
+            )
+          , ("ok", ("CheckResponseOk", mapToDecoder (uncurry CheckResponseOk) ok))
+          ]
+   where
+    encoder (CheckResponseRefused refusal) = ("refused", mapToEncoder refusal refusalCodec)
+    encoder (CheckResponseUnknownGoal unknownId) =
+      ("unknown_goal", mapToEncoder unknownId unknownGoalCodec)
+    encoder CheckResponseBlankExpression = ("blank_expression", pureCodec ())
+    encoder (CheckResponseError goalId' failure) =
+      ("error", mapToEncoder (goalId', failure) goalErrorCodec)
+    encoder (CheckResponseOk goalId' elaborated) =
+      ("ok", mapToEncoder (goalId', elaborated) ok)
+
+    ok :: JSONObjectCodec (GoalId, Text)
+    ok =
+      (,)
+        <$> requiredFieldWith "goal" goalIdCodec "The goal the expression checks at."
+          .= fst
+        <*> requiredField
+          "elaboration"
+          "The elaborated expression, at the requested normalization."
+          .= snd
+
 -- Model
 
 goalCodec :: JSONCodec (Goal, [ContextEntry])
@@ -1012,6 +1114,20 @@ renderGoalResponse (GoalResponseOk goalId' normalization report) =
     ]
       <> section "Boundary:" (map indent $ goalReportBoundary report)
       <> section "Constraints:" (map indent $ goalReportConstraints report)
+
+renderCheckResponse :: CheckResponse -> Text
+renderCheckResponse (CheckResponseRefused refusal) = renderSnapshotRefusal refusal
+renderCheckResponse (CheckResponseUnknownGoal unknownId) = renderUnknownGoal unknownId
+renderCheckResponse CheckResponseBlankExpression =
+  "The expression is blank. Give an Agda expression to check."
+renderCheckResponse (CheckResponseError goalId' failure) =
+  renderAgdaError
+    ("The expression does not check at " <> renderGoalId goalId' <> ":")
+    failure
+renderCheckResponse (CheckResponseOk goalId' elaborated) =
+  blocks $
+    ["The expression checks at " <> renderGoalId goalId' <> "."]
+      <> section "Elaborates to:" [indent elaborated]
 
 -- Rendering
 
