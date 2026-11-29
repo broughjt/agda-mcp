@@ -4,11 +4,14 @@ module AgdaMCP.Protocol.Tools (
   Tool (..),
   loadTool,
   giveTool,
+  goalTool,
   loadPathHelp,
   loadArgumentsHelp,
-  giveLoadIdHelp,
-  giveGoalHelp,
+  loadIdHelp,
+  goalHelp,
   giveExpressionHelp,
+  normalizationHelp,
+  defaultNormalization,
   timeoutHelp,
   defaultTimeout,
   TimedRequest (..),
@@ -26,10 +29,15 @@ module AgdaMCP.Protocol.Tools (
   GiveRejectionReason (..),
   GiveEdit (..),
   GiveEditKind (..),
+  GoalRequest (..),
+  GoalResponse (..),
   renderLoadResponse,
   renderLoadId,
   parseLoadId,
   renderGiveResponse,
+  renderGoalResponse,
+  renderNormalization,
+  parseNormalization,
   renderSpan,
   renderShape,
   renderContextEntry,
@@ -70,6 +78,7 @@ import Autodocodec (
   (.=),
  )
 import Control.Monad (guard)
+import Data.Foldable (find, toList)
 import Data.HashMap.Strict qualified as HashMap
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (catMaybes, fromMaybe)
@@ -84,9 +93,11 @@ import AgdaMCP.Model (
   Error (..),
   Goal (..),
   GoalId (..),
+  GoalReport (..),
   GoalShape (..),
   HiddenMetavariable (..),
   NonFatalError (..),
+  Normalization (..),
   Position (..),
   Span (..),
   Warning (..),
@@ -191,6 +202,20 @@ data GiveEditKind
   | GiveEditKindComputed
   deriving (Eq, Show)
 
+data GoalRequest = GoalRequest
+  { goalRequestLoadId :: LoadId
+  , goalRequestGoalId :: GoalId
+  , goalRequestNormalization :: Normalization
+  }
+  deriving (Eq, Show)
+
+data GoalResponse
+  = GoalResponseRefused SnapshotRefusal
+  | GoalResponseUnknownGoal GoalId
+  | GoalResponseError Error
+  | GoalResponseOk GoalId Normalization GoalReport
+  deriving (Eq, Show)
+
 -- Tools
 
 data Tool request response = Tool
@@ -226,6 +251,16 @@ giveTool =
       <> " No edits were written, and the load ID and its goal IDs are still \
          \valid."
   render (TimedResponseFinished response) = renderGiveResponse response
+
+goalTool :: Tool (TimedRequest GoalRequest) (TimedResponse GoalResponse)
+goalTool =
+  Tool
+    { toolName = "goal"
+    , toolSummary = "Show a goal's type and context."
+    , toolDescription =
+        "Inspect an open goal of a loaded file without modifying anything. Reports the goal's type, its local context, its cubical boundary when the goal has one, and any unsolved constraints mentioning the goal. Types are rendered at the requested normalization. To try an expression at a goal, use check or infer instead."
+    , toolRender = renderTimedResponse renderGoalResponse
+    }
 
 timeoutHelp :: Text
 timeoutHelp =
@@ -367,11 +402,18 @@ snapshotRefusalCodec =
   message :: JSONObjectCodec Text
   message = requiredField "message" "The reason the file could not be read."
 
-giveLoadIdHelp :: Text
-giveLoadIdHelp = "The load ID that `load` returned for the file."
+refusalCodec :: JSONObjectCodec SnapshotRefusal
+refusalCodec =
+  requiredFieldWith
+    "refusal"
+    snapshotRefusalCodec
+    "The reason the load ID was refused."
 
-giveGoalHelp :: Text
-giveGoalHelp = "The goal ID to fill, such as `0` for `?0`."
+loadIdHelp :: Text
+loadIdHelp = "The load ID that `load` returned for the file."
+
+goalHelp :: Text
+goalHelp = "The goal ID, such as `0` for `?0`."
 
 giveExpressionHelp :: Text
 giveExpressionHelp = "The Agda expression to write into the goal."
@@ -379,7 +421,7 @@ giveExpressionHelp = "The Agda expression to write into the goal."
 instance HasObjectCodec GiveRequest where
   objectCodec =
     GiveRequest
-      <$> requiredFieldWith "load_id" loadIdCodec giveLoadIdHelp
+      <$> requiredFieldWith "load_id" loadIdCodec loadIdHelp
         .= giveLoadId
       <*> requiredFieldWith
         "gives"
@@ -391,7 +433,7 @@ instance HasCodec GiveItem where
   codec =
     object "GiveItem" $
       GiveItem
-        <$> requiredFieldWith "goal" goalIdCodec giveGoalHelp
+        <$> requiredFieldWith "goal" goalIdCodec goalHelp
           .= giveItemGoalId
         <*> optionalFieldWithOmittedDefaultWith
           "action"
@@ -412,7 +454,10 @@ instance HasCodec GiveResponse where
     object "GiveResponse" $
       discriminatedUnionCodec "kind" encoder $
         HashMap.fromList
-          [ ("refused", ("GiveResponseRefused", mapToDecoder GiveResponseRefused refusal))
+          [
+            ( "refused"
+            , ("GiveResponseRefused", mapToDecoder GiveResponseRefused refusalCodec)
+            )
           ,
             ( "rejected"
             , ("GiveResponseRejected", mapToDecoder GiveResponseRejected rejection)
@@ -427,17 +472,11 @@ instance HasCodec GiveResponse where
             )
           ]
    where
-    encoder (GiveResponseRefused refusal') = ("refused", mapToEncoder refusal' refusal)
+    encoder (GiveResponseRefused refusal') = ("refused", mapToEncoder refusal' refusalCodec)
     encoder (GiveResponseRejected rejection') = ("rejected", mapToEncoder rejection' rejection)
     encoder (GiveResponseWriteFailed message') = ("write_failed", mapToEncoder message' message)
     encoder (GiveResponseApplied edits reload) = ("applied", mapToEncoder (edits, reload) applied)
 
-    refusal :: JSONObjectCodec SnapshotRefusal
-    refusal =
-      requiredFieldWith
-        "refusal"
-        snapshotRefusalCodec
-        "The reason the load ID was refused."
     rejection :: JSONObjectCodec GiveRejection
     rejection =
       GiveRejection
@@ -532,6 +571,124 @@ instance HasCodec GiveResponse where
           :| [ (GiveEditKindParentheses, "parentheses")
              , (GiveEditKindComputed, "computed")
              ]
+
+normalizationHelp :: Text
+normalizationHelp =
+  "How much to normalize reported types. Defaults to `simplified`, which is what Agda's interactive goal display shows, but which does not unfold definitions. `normalized` unfolds definitions all the way, while `asis` reports types exactly as written."
+
+-- Agda's Emacs mode displays goals simplified unless given a prefix argument
+-- (@agda2-maybe-normalised@, agda2-mode.el).
+defaultNormalization :: Normalization
+defaultNormalization = Simplified
+
+normalizationCodec :: JSONCodec Normalization
+normalizationCodec =
+  stringConstCodec $
+    fmap
+      (\normalization -> (normalization, renderNormalization normalization))
+      normalizations
+
+normalizations :: NonEmpty Normalization
+normalizations = AsIs :| [Instantiated, HeadNormal, Simplified, Normalized]
+
+parseNormalization :: Text -> Either String Normalization
+parseNormalization text =
+  maybe
+    ( Left $
+        "expected one of "
+          <> Text.unpack
+            (Text.intercalate ", " . map renderNormalization $ toList normalizations)
+          <> ", but got "
+          <> show text
+    )
+    Right
+    $ find ((== text) . renderNormalization) normalizations
+
+unknownGoalCodec :: JSONObjectCodec GoalId
+unknownGoalCodec =
+  requiredFieldWith
+    "goal"
+    goalIdCodec
+    "The goal ID that names no goal of the load."
+
+instance HasObjectCodec GoalRequest where
+  objectCodec =
+    GoalRequest
+      <$> requiredFieldWith "load_id" loadIdCodec loadIdHelp
+        .= goalRequestLoadId
+      <*> requiredFieldWith "goal" goalIdCodec goalHelp .= goalRequestGoalId
+      <*> optionalFieldWithOmittedDefaultWith
+        "normalization"
+        normalizationCodec
+        defaultNormalization
+        normalizationHelp
+        .= goalRequestNormalization
+
+instance HasCodec GoalResponse where
+  codec =
+    object "GoalResponse" $
+      discriminatedUnionCodec "kind" encoder $
+        HashMap.fromList
+          [
+            ( "refused"
+            , ("GoalResponseRefused", mapToDecoder GoalResponseRefused refusalCodec)
+            )
+          ,
+            ( "unknown_goal"
+            ,
+              ( "GoalResponseUnknownGoal"
+              , mapToDecoder GoalResponseUnknownGoal unknownGoalCodec
+              )
+            )
+          , ("error", ("GoalResponseError", mapToDecoder GoalResponseError errorCodec))
+          ,
+            ( "ok"
+            ,
+              ( "GoalResponseOk"
+              , mapToDecoder
+                  (\(goalId', normalization, report) -> GoalResponseOk goalId' normalization report)
+                  ok
+              )
+            )
+          ]
+   where
+    encoder (GoalResponseRefused refusal) = ("refused", mapToEncoder refusal refusalCodec)
+    encoder (GoalResponseUnknownGoal unknownId) =
+      ("unknown_goal", mapToEncoder unknownId unknownGoalCodec)
+    encoder (GoalResponseError failure) = ("error", mapToEncoder failure errorCodec)
+    encoder (GoalResponseOk goalId' normalization report) =
+      ("ok", mapToEncoder (goalId', normalization, report) ok)
+
+    ok :: JSONObjectCodec (GoalId, Normalization, GoalReport)
+    ok =
+      (,,)
+        <$> requiredFieldWith "goal" goalIdCodec "The goal that was inspected."
+          .= (\(goalId', _, _) -> goalId')
+        <*> requiredFieldWith
+          "normalization"
+          normalizationCodec
+          "How much the reported types were normalized."
+          .= (\(_, normalization, _) -> normalization)
+        <*> goalReport .= (\(_, _, report) -> report)
+
+    goalReport :: JSONObjectCodec GoalReport
+    goalReport =
+      GoalReport
+        <$> requiredFieldWith "shape" goalShapeCodec "Whether the goal is a type or a sort."
+          .= goalReportShape
+        <*> requiredField
+          "boundary"
+          "The faces of the goal's cubical boundary, empty when it has none."
+          .= goalReportBoundary
+        <*> requiredFieldWith
+          "context"
+          (listCodec contextEntryCodec)
+          "The goal's context, with the outermost bindings first."
+          .= goalReportContext
+        <*> requiredField
+          "constraints"
+          "The unsolved constraints that mention the goal."
+          .= goalReportConstraints
 
 -- Model
 
@@ -829,6 +986,32 @@ renderGiveResponse (GiveResponseApplied edits reload) =
   renderEdit :: GiveEdit -> Text
   renderEdit edit =
     indent $ renderGoalId (giveEditGoalId edit) <> " = " <> giveEditText edit
+
+renderNormalization :: Normalization -> Text
+renderNormalization AsIs = "asis"
+renderNormalization Instantiated = "instantiated"
+renderNormalization HeadNormal = "headnormal"
+renderNormalization Simplified = "simplified"
+renderNormalization Normalized = "normalized"
+
+renderGoalResponse :: GoalResponse -> Text
+renderGoalResponse (GoalResponseRefused refusal) = renderSnapshotRefusal refusal
+renderGoalResponse (GoalResponseUnknownGoal unknownId) = renderUnknownGoal unknownId
+renderGoalResponse (GoalResponseError failure) =
+  renderAgdaError "Goal query failed:" failure
+renderGoalResponse (GoalResponseOk goalId' normalization report) =
+  blocks $
+    [ Text.intercalate "\n" $
+        renderGoalId goalId'
+          <> " ("
+          <> renderNormalization normalization
+          <> ")"
+          -- We reverse context entries so they are listed innermost-first.
+          : map (indent . renderContextEntry) (reverse $ goalReportContext report)
+            <> [indent $ "⊢ " <> renderShape (goalReportShape report)]
+    ]
+      <> section "Boundary:" (map indent $ goalReportBoundary report)
+      <> section "Constraints:" (map indent $ goalReportConstraints report)
 
 -- Rendering
 

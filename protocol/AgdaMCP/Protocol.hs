@@ -18,18 +18,25 @@ module AgdaMCP.Protocol (
   GiveItem (..),
   GiveItemAction (..),
   GiveResponse (..),
+  GoalRequest (..),
+  GoalResponse (..),
   TimedRequest (..),
   TimedResponse (..),
   Tool (..),
   loadTool,
   giveTool,
+  goalTool,
   timeoutHelp,
   defaultTimeout,
   loadPathHelp,
   loadArgumentsHelp,
-  giveLoadIdHelp,
-  giveGoalHelp,
+  loadIdHelp,
+  goalHelp,
   giveExpressionHelp,
+  normalizationHelp,
+  defaultNormalization,
+  renderNormalization,
+  parseNormalization,
   parseGoalId,
   parseLoadId,
   codecSchema,
@@ -48,6 +55,8 @@ import AgdaMCP.Protocol.Tools (
   GiveItemAction (..),
   GiveRequest (..),
   GiveResponse (..),
+  GoalRequest (..),
+  GoalResponse (..),
   LoadId (..),
   LoadReport (..),
   LoadRequest (..),
@@ -55,16 +64,21 @@ import AgdaMCP.Protocol.Tools (
   TimedRequest (..),
   TimedResponse (..),
   Tool (..),
+  defaultNormalization,
   defaultTimeout,
   giveExpressionHelp,
-  giveGoalHelp,
-  giveLoadIdHelp,
   giveTool,
+  goalHelp,
+  goalTool,
   loadArgumentsHelp,
+  loadIdHelp,
   loadPathHelp,
   loadTool,
+  normalizationHelp,
   parseGoalId,
   parseLoadId,
+  parseNormalization,
+  renderNormalization,
   timeoutHelp,
  )
 import AgdaMCP.Protocol.Tools.Schema (codecSchema)
@@ -74,12 +88,14 @@ data Method request response where
   Status :: Method StatusRequest StatusResponse
   Load :: Method (TimedRequest LoadRequest) (TimedResponse LoadResponse)
   Give :: Method (TimedRequest GiveRequest) (TimedResponse GiveResponse)
+  Goal :: Method (TimedRequest GoalRequest) (TimedResponse GoalResponse)
 
 methodName :: Method request response -> Text
 methodName Stop = "stop"
 methodName Status = "status"
 methodName Load = "load"
 methodName Give = "give"
+methodName Goal = "goal"
 
 data SomeMethod where
   SomeMethod ::
@@ -93,6 +109,7 @@ methods =
   , SomeMethod Status
   , SomeMethod Load
   , SomeMethod Give
+  , SomeMethod Goal
   ]
 
 data StopRequest = StopRequest

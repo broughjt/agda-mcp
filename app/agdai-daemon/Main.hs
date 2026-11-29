@@ -129,6 +129,7 @@ handler daemon method request = case method of
         }
   Load -> runTool $ Tools.timed Tools.load request
   Give -> runTool $ Tools.give request
+  Goal -> runTool $ Tools.timed Tools.goal request
  where
   -- A tool call that throws leaves the state as it was before the call.
   runTool :: Tools.ToolM a -> IO a
@@ -244,6 +245,7 @@ idleShutdown timeout = do
   doesCount Status = False
   doesCount Load = True
   doesCount Give = True
+  doesCount Goal = True
 
 -- Helpers
 

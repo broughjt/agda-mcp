@@ -86,6 +86,7 @@ import Options.Applicative (
   option,
   progDesc,
   showDefault,
+  showDefaultWith,
   strArgument,
   subparser,
   switch,
@@ -139,6 +140,8 @@ import AgdaMCP.Protocol (
   GiveItemAction (..),
   GiveRequest (..),
   GiveResponse,
+  GoalRequest (..),
+  GoalResponse,
   LoadId,
   LoadRequest (..),
   LoadResponse,
@@ -149,16 +152,21 @@ import AgdaMCP.Protocol (
   TimedResponse,
   Tool (..),
   codecSchema,
+  defaultNormalization,
   defaultTimeout,
   giveExpressionHelp,
-  giveGoalHelp,
-  giveLoadIdHelp,
   giveTool,
+  goalHelp,
+  goalTool,
   loadArgumentsHelp,
+  loadIdHelp,
   loadPathHelp,
   loadTool,
+  normalizationHelp,
   parseGoalId,
   parseLoadId,
+  parseNormalization,
+  renderNormalization,
   timeoutHelp,
  )
 import AgdaMCP.Protocol.Client qualified as Client
@@ -234,6 +242,10 @@ runCommand (Invocation json command') =
             <$> withDaemon
               daemon
               (flip Client.give . TimedRequest timeout $ GiveRequest loadId items')
+    Goal request -> do
+      daemon <- findProjectDaemon
+      (,Success) . render (toolRender goalTool) json
+        <$> withDaemon daemon (flip Client.goal request)
     Status -> do
       daemon <- findProjectDaemon
       status <-
@@ -267,6 +279,7 @@ data Invocation = Invocation
 data Command
   = Load (TimedRequest LoadRequest)
   | Give (TimedRequest (LoadId, GiveInput))
+  | Goal (TimedRequest GoalRequest)
   | Status
   | Stop
   | Schema SchemaSubject
@@ -275,6 +288,7 @@ data Command
 data SchemaSubject
   = SchemaLoad
   | SchemaGive
+  | SchemaGoal
   | SchemaStatus
   | SchemaStop
   deriving (Eq, Show)
@@ -353,9 +367,7 @@ invocationParser =
             ]
             ( fmap Give . timedParser $
                 (,)
-                  <$> argument
-                    (eitherReader $ parseLoadId . Text.pack)
-                    (metavar "LOAD_ID" <> help (Text.unpack giveLoadIdHelp))
+                  <$> loadIdArgument
                   <*> ( flag'
                           GiveInputStdin
                           ( long "stdin"
@@ -365,9 +377,7 @@ invocationParser =
                           <|> fmap
                             GiveInputItem
                             ( GiveItem
-                                <$> argument
-                                  (eitherReader $ parseGoalId . Text.pack)
-                                  (metavar "GOAL" <> help (Text.unpack giveGoalHelp))
+                                <$> goalArgument
                                 <*> flag
                                   GiveItemActionGive
                                   GiveItemActionRefine
@@ -381,6 +391,17 @@ invocationParser =
                                   )
                             )
                       )
+            )
+          <> toolSubcommand
+            goalTool
+            [ "agdai goal 0b7da0-6 0"
+            , "agdai goal 0b7da0-6 0 --normalization normalized"
+            ]
+            ( fmap Goal . timedParser $
+                GoalRequest
+                  <$> loadIdArgument
+                  <*> goalArgument
+                  <*> normalizationOption
             )
           <> subcommand
             "status"
@@ -442,6 +463,23 @@ invocationParser =
             <> help (Text.unpack timeoutHelp)
         )
       <*> request
+  loadIdArgument =
+    argument
+      (eitherReader $ parseLoadId . Text.pack)
+      (metavar "LOAD_ID" <> help (Text.unpack loadIdHelp))
+  goalArgument =
+    argument
+      (eitherReader $ parseGoalId . Text.pack)
+      (metavar "GOAL" <> help (Text.unpack goalHelp))
+  normalizationOption =
+    option
+      (eitherReader $ parseNormalization . Text.pack)
+      ( long "normalization"
+          <> metavar "NORMALIZATION"
+          <> value defaultNormalization
+          <> showDefaultWith (Text.unpack . renderNormalization)
+          <> help (Text.unpack normalizationHelp)
+      )
   jsonSwitch =
     switch $
       long "json"
@@ -450,6 +488,7 @@ invocationParser =
 parseSchemaSubject :: String -> Either String SchemaSubject
 parseSchemaSubject "load" = Right SchemaLoad
 parseSchemaSubject "give" = Right SchemaGive
+parseSchemaSubject "goal" = Right SchemaGoal
 parseSchemaSubject "status" = Right SchemaStatus
 parseSchemaSubject "stop" = Right SchemaStop
 parseSchemaSubject name = Left $ "no subcommand named " <> name <> " has JSON output"
@@ -457,6 +496,7 @@ parseSchemaSubject name = Left $ "no subcommand named " <> name <> " has JSON ou
 subjectSchema :: SchemaSubject -> Object
 subjectSchema SchemaLoad = codecSchema @(TimedResponse LoadResponse)
 subjectSchema SchemaGive = codecSchema @(TimedResponse GiveResponse)
+subjectSchema SchemaGoal = codecSchema @(TimedResponse GoalResponse)
 subjectSchema SchemaStatus = codecSchema @StatusOutput
 subjectSchema SchemaStop = codecSchema @StopOutput
 

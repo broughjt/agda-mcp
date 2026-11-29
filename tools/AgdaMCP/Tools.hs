@@ -9,6 +9,7 @@ module AgdaMCP.Tools (
   timed,
   load,
   give,
+  goal,
 ) where
 
 import Control.Exception (Exception, throwIO)
@@ -38,6 +39,7 @@ import AgdaMCP.Interaction (
  )
 import AgdaMCP.Interaction.Commands.Context qualified as Context
 import AgdaMCP.Interaction.Commands.Give qualified as Interaction.Give
+import AgdaMCP.Interaction.Commands.Goal qualified as Interaction.Goal
 import AgdaMCP.Interaction.Commands.Load qualified as Interaction.Load
 import AgdaMCP.Interaction.Commands.Refine qualified as Interaction.Refine
 import AgdaMCP.Model (
@@ -45,7 +47,7 @@ import AgdaMCP.Model (
   GiveAction (..),
   GiveError (..),
   Goal (..),
-  GoalError,
+  GoalError (..),
   GoalId,
   MetasReport (..),
   NoLoadedFile (..),
@@ -61,6 +63,8 @@ import AgdaMCP.Protocol.Tools (
   GiveRejectionReason (..),
   GiveRequest (..),
   GiveResponse (..),
+  GoalRequest (..),
+  GoalResponse (..),
   LoadId (..),
   LoadReport (..),
   LoadRequest (..),
@@ -133,18 +137,18 @@ load (LoadRequest path arguments) = do
   -- Agda's load command does not report contexts, so we call the context
   -- wrapper for each reported goal.
   withContext :: Goal -> ToolM (Goal, [ContextEntry])
-  withContext goal = do
+  withContext goal' = do
     entries <-
       liftInteractionWithLoadedFile $
         Context.context
           Context.Request
             { Context.requestNormalization = AsIs
-            , Context.requestGoalId = goalId goal
+            , Context.requestGoalId = goalId goal'
             }
     case entries of
       Left failure ->
-        liftIO . throwIO $ LoadContextUnavailable (goalId goal) failure
-      Right entries' -> pure (goal, entries')
+        liftIO . throwIO $ LoadContextUnavailable (goalId goal') failure
+      Right entries' -> pure (goal', entries')
 
   issueLoadId :: Interaction.Load.LoadedFile -> ToolM LoadId
   issueLoadId file = do
@@ -179,8 +183,6 @@ give (TimedRequest seconds (GiveRequest loadId items)) = do
         -- so a rejected batch leaves the snapshot as it was.
         outcome <-
           liftIO $
-            -- TODO: Should we write a version of liftInteraction that discards
-            -- the state update?
             evalStateT
               ( runExceptT $
                   (liftEither $ traverse_ validateItem indexedItems)
@@ -282,6 +284,24 @@ give (TimedRequest seconds (GiveRequest loadId items)) = do
   toEdit goalId' _ hole (GiveComputed computed) =
     GiveEdit goalId' hole computed GiveEditKindComputed
 
+goal :: GoalRequest -> ToolM GoalResponse
+goal (GoalRequest loadId goalId' normalization) = do
+  found <- checkedSnapshot loadId
+  case found of
+    Left refusal -> pure $ GoalResponseRefused refusal
+    Right (snapshot, _) -> do
+      response <-
+        runFromSnapshot snapshot $
+          Interaction.Goal.goal
+            Interaction.Goal.Request
+              { Interaction.Goal.requestNormalization = normalization
+              , Interaction.Goal.requestGoalId = goalId'
+              }
+      pure $ case response of
+        Left (GoalUnknownId unknownId) -> GoalResponseUnknownGoal unknownId
+        Left (GoalFailed failure) -> GoalResponseError failure
+        Right report -> GoalResponseOk goalId' normalization report
+
 checkedSnapshot :: LoadId -> ToolM (Either SnapshotRefusal (Snapshot, Text))
 checkedSnapshot loadId = do
   found <- gets $ Snapshots.lookup loadId . toolSnapshots
@@ -296,6 +316,13 @@ checkedSnapshot loadId = do
           Left $ SnapshotRefusalSourceUnreadable message
         Left RefusalChanged -> Left SnapshotRefusalSourceChanged
         Right text -> Right (snapshot, text)
+
+-- The command runs on a copy of the snapshot's state, which is discarded.
+runFromSnapshot :: Snapshot -> InteractionM (Either NoLoadedFile a) -> ToolM a
+runFromSnapshot snapshot action =
+  liftIO $
+    evalStateT action (snapshotInteractionState snapshot)
+      >>= either (\NoLoadedFile -> throwIO LoadedFileMissing) pure
 
 withTimeout :: Double -> ToolM a -> ToolM (Maybe a)
 withTimeout seconds action = StateT $ \state ->

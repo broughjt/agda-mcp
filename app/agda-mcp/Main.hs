@@ -62,10 +62,12 @@ import System.IO (
 
 import AgdaMCP.Protocol.Tools (
   GiveRequest,
+  GoalRequest,
   LoadRequest,
   TimedRequest,
   Tool (..),
   giveTool,
+  goalTool,
   loadTool,
  )
 import AgdaMCP.Protocol.Tools.Schema qualified as JSONSchema
@@ -160,6 +162,19 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
                   , toolOpenWorldHint = Just False
                   }
           }
+      , ( mkToolDefinition
+            (toolName goalTool)
+            (toolDescription goalTool)
+            (codecSchema @(TimedRequest GoalRequest))
+        )
+          { toolDefinitionAnnotations =
+              Just
+                defaultToolAnnotations
+                  { toolReadOnlyHint = Just True
+                  , toolIdempotentHint = Just True
+                  , toolOpenWorldHint = Just False
+                  }
+          }
       ]
 
   callTool :: ToolCallHandler
@@ -167,6 +182,8 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
     | name == toolName loadTool =
         call loadTool $ runTool . Tools.timed Tools.load
     | name == toolName giveTool = call giveTool $ runTool . Tools.give
+    | name == toolName goalTool =
+        call goalTool $ runTool . Tools.timed Tools.goal
     | otherwise = pure $ Left $ UnknownTool name
    where
     call ::
