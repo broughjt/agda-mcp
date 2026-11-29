@@ -6,6 +6,7 @@ module AgdaMCP.Tools (
   Snapshot (..),
   ToolM,
   newToolState,
+  timed,
   load,
   give,
 ) where
@@ -15,18 +16,20 @@ import Control.Monad (when)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.State.Strict (
-  StateT,
+  StateT (..),
   evalStateT,
   gets,
   lift,
   modify',
-  runStateT,
  )
+import Data.Bifunctor (first)
 import Data.Foldable (toList, traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import GHC.Clock (getMonotonicTime)
 import Numeric.Natural (Natural)
 import System.Random.Stateful (globalStdGen, uniformRM)
+import System.Timeout (timeout)
 
 import AgdaMCP.Interaction (
   InteractionM,
@@ -63,6 +66,8 @@ import AgdaMCP.Protocol.Tools (
   LoadRequest (..),
   LoadResponse (..),
   SnapshotRefusal (..),
+  TimedRequest (..),
+  TimedResponse (..),
  )
 import AgdaMCP.Tools.Snapshots (Snapshot (..), Snapshots)
 import AgdaMCP.Tools.Snapshots qualified as Snapshots
@@ -90,6 +95,14 @@ newToolState arguments = do
   nonce <- uniformRM (0, 0xffffff) globalStdGen
   fmap (\state -> ToolState state Snapshots.empty nonce 0)
     <$> newInteractionState arguments
+
+timed ::
+  (request -> ToolM response) ->
+  TimedRequest request ->
+  ToolM (TimedResponse response)
+timed tool (TimedRequest seconds request) =
+  maybe (TimedResponseTimedOut seconds) TimedResponseFinished
+    <$> withTimeout (fromIntegral seconds) (tool request)
 
 load :: LoadRequest -> ToolM LoadResponse
 load (LoadRequest path arguments) = do
@@ -154,50 +167,61 @@ load (LoadRequest path arguments) = do
         }
     pure loadId
 
-give :: GiveRequest -> ToolM GiveResponse
-give (GiveRequest loadId items) = do
-  checked <- checkedSnapshot loadId
-  case checked of
-    Left refusal -> pure $ GiveResponseRefused refusal
-    Right (snapshot, original) -> do
-      -- The items run on a copy of the snapshot's state, which is discarded, so
-      -- a rejected batch leaves the snapshot as it was.
-      outcome <-
-        liftIO $
-          -- TODO: Should we write a version of liftInteraction that discards the
-          -- state update?
-          evalStateT
-            ( runExceptT $
-                (liftEither $ traverse_ validateItem indexedItems)
-                  *> traverse runItem indexedItems
-            )
-            (snapshotInteractionState snapshot)
-      case outcome of
-        Left rejection -> pure $ GiveResponseRejected rejection
-        Right edits -> do
-          -- The hash matched, so the text on disk is the text Agda checked, and
-          -- the span of a goal from the load is a hole in it.
-          --
-          -- It is possible to get a @SpliceViolation@ from @checkHole@ through
-          -- @spliceEdits@ if an agent guesses the goal ID that will be produced
-          -- by an earlier refine in the batch and then gives into it later in
-          -- the batch. The range for the guessed hole will not match a hole in
-          -- the original text, causing @spliceEdits@ to throw. We check for
-          -- this case in @validateItem@ below.
+give :: TimedRequest GiveRequest -> ToolM (TimedResponse GiveResponse)
+give (TimedRequest seconds (GiveRequest loadId items)) = do
+  start <- liftIO getMonotonicTime
+  checked <- withTimeout (fromIntegral seconds) $ do
+    found <- checkedSnapshot loadId
+    case found of
+      Left refusal -> pure $ Left $ GiveResponseRefused refusal
+      Right (snapshot, original) -> do
+        -- The items run on a copy of the snapshot's state, which is discarded,
+        -- so a rejected batch leaves the snapshot as it was.
+        outcome <-
           liftIO $
-            either throwIO pure $
-              traverse_ (checkHole original . giveEditSpan) edits
-          written <-
-            liftIO $
-              commitEdits (snapshotPath snapshot) original $
-                map (\edit -> (giveEditSpan edit, giveEditText edit)) edits
-          case written of
-            Left unwritable ->
-              pure $ GiveResponseWriteFailed $ sourceUnwritableMessage unwritable
-            Right () -> do
-              GiveResponseApplied edits
-                <$> load
-                  (LoadRequest (snapshotPath snapshot) (snapshotArguments snapshot))
+            -- TODO: Should we write a version of liftInteraction that discards
+            -- the state update?
+            evalStateT
+              ( runExceptT $
+                  (liftEither $ traverse_ validateItem indexedItems)
+                    *> traverse runItem indexedItems
+              )
+              (snapshotInteractionState snapshot)
+        pure $ case outcome of
+          Left rejection -> Left $ GiveResponseRejected rejection
+          Right edits -> Right (snapshot, original, edits)
+  case checked of
+    Nothing -> pure $ TimedResponseTimedOut seconds
+    Just (Left response) -> pure $ TimedResponseFinished response
+    Just (Right (snapshot, original, edits)) -> do
+      -- The hash matched, so the text on disk is the text Agda checked, and
+      -- the span of a goal from the load is a hole in it.
+      --
+      -- It is possible to get a @SpliceViolation@ from @checkHole@ through
+      -- @spliceEdits@ if an agent guesses the goal ID that will be produced
+      -- by an earlier refine in the batch and then gives into it later in
+      -- the batch. The range for the guessed hole will not match a hole in
+      -- the original text, causing @spliceEdits@ to throw. We check for
+      -- this case in @validateItem@ below.
+      liftIO $
+        either throwIO pure $
+          traverse_ (checkHole original . giveEditSpan) edits
+      written <-
+        liftIO $
+          commitEdits (snapshotPath snapshot) original $
+            map (\edit -> (giveEditSpan edit, giveEditText edit)) edits
+      case written of
+        Left unwritable ->
+          pure . TimedResponseFinished . GiveResponseWriteFailed $
+            sourceUnwritableMessage unwritable
+        Right () -> do
+          -- The reload gets whatever the items left of the timeout.
+          elapsed <- liftIO $ subtract start <$> getMonotonicTime
+          reload <-
+            withTimeout (fromIntegral seconds - elapsed) $
+              load (LoadRequest (snapshotPath snapshot) (snapshotArguments snapshot))
+          pure . TimedResponseFinished . GiveResponseApplied edits $
+            maybe (TimedResponseTimedOut seconds) TimedResponseFinished reload
  where
   indexedItems :: [(Int, GiveItem)]
   indexedItems = zip [0 ..] $ toList items
@@ -272,6 +296,15 @@ checkedSnapshot loadId = do
           Left $ SnapshotRefusalSourceUnreadable message
         Left RefusalChanged -> Left SnapshotRefusalSourceChanged
         Right text -> Right (snapshot, text)
+
+withTimeout :: Double -> ToolM a -> ToolM (Maybe a)
+withTimeout seconds action = StateT $ \state ->
+  maybe (Nothing, state) (first Just)
+    <$> timeout microseconds (runStateT action state)
+ where
+  -- A negative argument would make @timeout@ wait forever.
+  microseconds :: Int
+  microseconds = round . max 0 $ seconds * 1000000
 
 liftInteraction :: InteractionM a -> ToolM a
 liftInteraction action = do

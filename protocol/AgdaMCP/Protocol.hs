@@ -18,9 +18,13 @@ module AgdaMCP.Protocol (
   GiveItem (..),
   GiveItemAction (..),
   GiveResponse (..),
+  TimedRequest (..),
+  TimedResponse (..),
   Tool (..),
   loadTool,
   giveTool,
+  timeoutHelp,
+  defaultTimeout,
   loadPathHelp,
   loadArgumentsHelp,
   giveLoadIdHelp,
@@ -48,7 +52,10 @@ import AgdaMCP.Protocol.Tools (
   LoadReport (..),
   LoadRequest (..),
   LoadResponse (..),
+  TimedRequest (..),
+  TimedResponse (..),
   Tool (..),
+  defaultTimeout,
   giveExpressionHelp,
   giveGoalHelp,
   giveLoadIdHelp,
@@ -58,14 +65,15 @@ import AgdaMCP.Protocol.Tools (
   loadTool,
   parseGoalId,
   parseLoadId,
+  timeoutHelp,
  )
 import AgdaMCP.Protocol.Tools.Schema (codecSchema)
 
 data Method request response where
   Stop :: Method StopRequest StopResponse
   Status :: Method StatusRequest StatusResponse
-  Load :: Method LoadRequest LoadResponse
-  Give :: Method GiveRequest GiveResponse
+  Load :: Method (TimedRequest LoadRequest) (TimedResponse LoadResponse)
+  Give :: Method (TimedRequest GiveRequest) (TimedResponse GiveResponse)
 
 methodName :: Method request response -> Text
 methodName Stop = "stop"

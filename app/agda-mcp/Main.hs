@@ -63,6 +63,7 @@ import System.IO (
 import AgdaMCP.Protocol.Tools (
   GiveRequest,
   LoadRequest,
+  TimedRequest,
   Tool (..),
   giveTool,
   loadTool,
@@ -136,7 +137,7 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
       [ ( mkToolDefinition
             (toolName loadTool)
             (toolDescription loadTool)
-            (codecSchema @LoadRequest)
+            (codecSchema @(TimedRequest LoadRequest))
         )
           { toolDefinitionAnnotations =
               Just
@@ -148,7 +149,7 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
       , ( mkToolDefinition
             (toolName giveTool)
             (toolDescription giveTool)
-            (codecSchema @GiveRequest)
+            (codecSchema @(TimedRequest GiveRequest))
         )
           { toolDefinitionAnnotations =
               Just
@@ -163,7 +164,8 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
 
   callTool :: ToolCallHandler
   callTool _clientContext name arguments
-    | name == toolName loadTool = call loadTool $ runTool . Tools.load
+    | name == toolName loadTool =
+        call loadTool $ runTool . Tools.timed Tools.load
     | name == toolName giveTool = call giveTool $ runTool . Tools.give
     | otherwise = pure $ Left $ UnknownTool name
    where

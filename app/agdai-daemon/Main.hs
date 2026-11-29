@@ -127,7 +127,7 @@ handler daemon method request = case method of
         { statusRoot = daemonRoot daemon
         , statusPid = fromIntegral pid
         }
-  Load -> runTool $ Tools.load request
+  Load -> runTool $ Tools.timed Tools.load request
   Give -> runTool $ Tools.give request
  where
   -- A tool call that throws leaves the state as it was before the call.

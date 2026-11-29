@@ -67,6 +67,7 @@ import Options.Applicative (
   Parser,
   ParserInfo,
   argument,
+  auto,
   command,
   eitherReader,
   execParser,
@@ -82,10 +83,13 @@ import Options.Applicative (
   long,
   many,
   metavar,
+  option,
   progDesc,
+  showDefault,
   strArgument,
   subparser,
   switch,
+  value,
  )
 import Options.Applicative.Help.Pretty qualified as Pretty
 import System.Directory (
@@ -141,8 +145,11 @@ import AgdaMCP.Protocol (
   StatusRequest (..),
   StatusResponse (..),
   StopRequest (..),
+  TimedRequest (..),
+  TimedResponse,
   Tool (..),
   codecSchema,
+  defaultTimeout,
   giveExpressionHelp,
   giveGoalHelp,
   giveLoadIdHelp,
@@ -152,6 +159,7 @@ import AgdaMCP.Protocol (
   loadTool,
   parseGoalId,
   parseLoadId,
+  timeoutHelp,
  )
 import AgdaMCP.Protocol.Client qualified as Client
 import Data.Bool (bool)
@@ -198,15 +206,17 @@ main = do
 runCommand :: Invocation -> IO (Text, Outcome)
 runCommand (Invocation json command') =
   case command' of
-    Load request -> do
+    Load (TimedRequest timeout request) -> do
       daemon <- findProjectDaemon
       -- Our current working directory and the daemon's working directory are
       -- not going to be the same, so we need to make relative paths absolute to
       -- avoid basing relative paths from the wrong directory.
       path <- makeAbsolute $ loadPath request
       (,Success) . render (toolRender loadTool) json
-        <$> withDaemon daemon (flip Client.load request {loadPath = path})
-    Give loadId input -> do
+        <$> withDaemon
+          daemon
+          (flip Client.load $ TimedRequest timeout request {loadPath = path})
+    Give (TimedRequest timeout (loadId, input)) -> do
       daemon <- findProjectDaemon
       items <- case input of
         GiveInputItem item -> pure $ Right $ item :| []
@@ -221,7 +231,9 @@ runCommand (Invocation json command') =
             )
         Right items' ->
           (,Success) . render (toolRender giveTool) json
-            <$> withDaemon daemon (flip Client.give $ GiveRequest loadId items')
+            <$> withDaemon
+              daemon
+              (flip Client.give . TimedRequest timeout $ GiveRequest loadId items')
     Status -> do
       daemon <- findProjectDaemon
       status <-
@@ -253,8 +265,8 @@ data Invocation = Invocation
   deriving (Eq, Show)
 
 data Command
-  = Load LoadRequest
-  | Give LoadId GiveInput
+  = Load (TimedRequest LoadRequest)
+  | Give (TimedRequest (LoadId, GiveInput))
   | Status
   | Stop
   | Schema SchemaSubject
@@ -322,7 +334,7 @@ invocationParser =
             [ "agdai load src/Foo.agda"
             , "agdai load src/Foo.agda -- --safe --include-path=src"
             ]
-            ( fmap Load $
+            ( fmap Load . timedParser $
                 LoadRequest
                   <$> strArgument (metavar "PATH" <> help (Text.unpack loadPathHelp))
                   <*> many
@@ -339,35 +351,36 @@ invocationParser =
             , "       {\"goal\": 1, \"action\": \"refine\", \"expression\": \"suc\"}]' |"
             , "  agdai give 0b7da0-6 --stdin"
             ]
-            ( Give
-                <$> argument
-                  (eitherReader $ parseLoadId . Text.pack)
-                  (metavar "LOAD_ID" <> help (Text.unpack giveLoadIdHelp))
-                <*> ( flag'
-                        GiveInputStdin
-                        ( long "stdin"
-                            <> help
-                              "Read the goals to fill from standard input, as a JSON array of objects with a goal, an expression, and an optional action."
-                        )
-                        <|> fmap
-                          GiveInputItem
-                          ( GiveItem
-                              <$> argument
-                                (eitherReader $ parseGoalId . Text.pack)
-                                (metavar "GOAL" <> help (Text.unpack giveGoalHelp))
-                              <*> flag
-                                GiveItemActionGive
-                                GiveItemActionRefine
-                                ( long "refine"
-                                    <> help
-                                      "Replace the goal with an expression that has new holes for any missing arguments."
-                                )
-                              <*> strArgument
-                                ( metavar "EXPRESSION"
-                                    <> help (Text.unpack giveExpressionHelp)
-                                )
+            ( fmap Give . timedParser $
+                (,)
+                  <$> argument
+                    (eitherReader $ parseLoadId . Text.pack)
+                    (metavar "LOAD_ID" <> help (Text.unpack giveLoadIdHelp))
+                  <*> ( flag'
+                          GiveInputStdin
+                          ( long "stdin"
+                              <> help
+                                "Read the goals to fill from standard input, as a JSON array of objects with a goal, an expression, and an optional action."
                           )
-                    )
+                          <|> fmap
+                            GiveInputItem
+                            ( GiveItem
+                                <$> argument
+                                  (eitherReader $ parseGoalId . Text.pack)
+                                  (metavar "GOAL" <> help (Text.unpack giveGoalHelp))
+                                <*> flag
+                                  GiveItemActionGive
+                                  GiveItemActionRefine
+                                  ( long "refine"
+                                      <> help
+                                        "Replace the goal with an expression that has new holes for any missing arguments."
+                                  )
+                                <*> strArgument
+                                  ( metavar "EXPRESSION"
+                                      <> help (Text.unpack giveExpressionHelp)
+                                  )
+                            )
+                      )
             )
           <> subcommand
             "status"
@@ -417,6 +430,18 @@ invocationParser =
           , Pretty.indent 2 . Pretty.vsep $ map Pretty.pretty examples
           ]
       )
+  timedParser :: Parser request -> Parser (TimedRequest request)
+  timedParser request =
+    TimedRequest
+      <$> option
+        auto
+        ( long "timeout"
+            <> metavar "SECONDS"
+            <> value defaultTimeout
+            <> showDefault
+            <> help (Text.unpack timeoutHelp)
+        )
+      <*> request
   jsonSwitch =
     switch $
       long "json"
@@ -430,8 +455,8 @@ parseSchemaSubject "stop" = Right SchemaStop
 parseSchemaSubject name = Left $ "no subcommand named " <> name <> " has JSON output"
 
 subjectSchema :: SchemaSubject -> Object
-subjectSchema SchemaLoad = codecSchema @LoadResponse
-subjectSchema SchemaGive = codecSchema @GiveResponse
+subjectSchema SchemaLoad = codecSchema @(TimedResponse LoadResponse)
+subjectSchema SchemaGive = codecSchema @(TimedResponse GiveResponse)
 subjectSchema SchemaStatus = codecSchema @StatusOutput
 subjectSchema SchemaStop = codecSchema @StopOutput
 

@@ -46,6 +46,8 @@ import AgdaMCP.Protocol (
   StatusResponse,
   StopRequest,
   StopResponse,
+  TimedRequest,
+  TimedResponse,
   methodName,
  )
 
@@ -76,10 +78,12 @@ stop connection = call connection Stop
 status :: Handle -> StatusRequest -> IO StatusResponse
 status connection = call connection Status
 
-load :: Handle -> LoadRequest -> IO LoadResponse
+load ::
+  Handle -> TimedRequest LoadRequest -> IO (TimedResponse LoadResponse)
 load connection = call connection Load
 
-give :: Handle -> GiveRequest -> IO GiveResponse
+give ::
+  Handle -> TimedRequest GiveRequest -> IO (TimedResponse GiveResponse)
 give connection = call connection Give
 
 call ::

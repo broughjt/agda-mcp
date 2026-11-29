@@ -9,6 +9,10 @@ module AgdaMCP.Protocol.Tools (
   giveLoadIdHelp,
   giveGoalHelp,
   giveExpressionHelp,
+  timeoutHelp,
+  defaultTimeout,
+  TimedRequest (..),
+  TimedResponse (..),
   LoadRequest (..),
   LoadResponse (..),
   LoadReport (..),
@@ -34,8 +38,6 @@ module AgdaMCP.Protocol.Tools (
   parseGoalId,
   renderUnknownGoal,
   renderAgdaError,
-  renderReadOnlyTimeout,
-  renderEditingTimeout,
   blocks,
   section,
   indent,
@@ -43,11 +45,13 @@ module AgdaMCP.Protocol.Tools (
 
 import Autodocodec (
   HasCodec (..),
+  HasObjectCodec (..),
   JSONCodec,
   JSONObjectCodec,
   bimapCodec,
   dimapCodec,
   discriminatedUnionCodec,
+  disjointEitherCodec,
   listCodec,
   mapToDecoder,
   mapToEncoder,
@@ -87,6 +91,18 @@ import AgdaMCP.Model (
   Span (..),
   Warning (..),
  )
+
+data TimedRequest request = TimedRequest
+  { timedRequestTimeout :: Natural
+  -- ^ In seconds.
+  , timedRequestRequest :: request
+  }
+  deriving (Eq, Show)
+
+data TimedResponse response
+  = TimedResponseTimedOut Natural
+  | TimedResponseFinished response
+  deriving (Eq, Show)
 
 data LoadRequest = LoadRequest
   { loadPath :: FilePath
@@ -143,7 +159,7 @@ data GiveResponse
   = GiveResponseRefused SnapshotRefusal
   | GiveResponseRejected GiveRejection
   | GiveResponseWriteFailed Text
-  | GiveResponseApplied [GiveEdit] LoadResponse
+  | GiveResponseApplied [GiveEdit] (TimedResponse LoadResponse)
   deriving (Eq, Show)
 
 data GiveRejection = GiveRejection
@@ -184,25 +200,68 @@ data Tool request response = Tool
   , toolRender :: response -> Text
   }
 
-loadTool :: Tool LoadRequest LoadResponse
+loadTool :: Tool (TimedRequest LoadRequest) (TimedResponse LoadResponse)
 loadTool =
   Tool
     { toolName = "load"
     , toolSummary = "Load and type-check an Agda file."
     , toolDescription =
         "Load and type-check an Agda source file. On success, report a load ID and each open goal with its local context and type, followed by any unsolved metavariables that are not goals, warnings, and non-fatal errors. On failure, print the error and associated warnings. Other tools take the generated load ID to reference the checked state of the file. They refuse when the file has changed on disk or has been loaded again, so reload after editing the file manually."
-    , toolRender = renderLoadResponse
+    , toolRender = renderTimedResponse renderLoadResponse
     }
 
-giveTool :: Tool GiveRequest GiveResponse
+giveTool :: Tool (TimedRequest GiveRequest) (TimedResponse GiveResponse)
 giveTool =
   Tool
     { toolName = "give"
     , toolSummary = "Fill goals with expressions."
     , toolDescription =
         "Fill open goals of a loaded file by writing expressions into them. The goals are filled in order, and are either all accepted or all rejected. On failure, nothing is written and the load ID and corresponding goal IDs stay valid. On success, the file is rewritten and loaded again, and a new load ID and goal IDs replace the old ones. The written expressions may differ from the input expressions (parenthesized, or computed by a refine)."
-    , toolRender = renderGiveResponse
+    , toolRender = render
     }
+ where
+  render :: TimedResponse GiveResponse -> Text
+  render (TimedResponseTimedOut seconds) =
+    renderTimedOut seconds
+      <> " No edits were written, and the load ID and its goal IDs are still \
+         \valid."
+  render (TimedResponseFinished response) = renderGiveResponse response
+
+timeoutHelp :: Text
+timeoutHelp =
+  "How long the call may run, in seconds, before it is canceled. Time spent waiting for other calls is not counted."
+
+defaultTimeout :: Natural
+defaultTimeout = 120
+
+instance (HasObjectCodec request) => HasCodec (TimedRequest request) where
+  codec =
+    object "TimedRequest" $
+      flip TimedRequest
+        <$> objectCodec .= timedRequestRequest
+        <*> optionalFieldWithOmittedDefault "timeout" defaultTimeout timeoutHelp
+          .= timedRequestTimeout
+
+instance (HasCodec response) => HasCodec (TimedResponse response) where
+  codec =
+    dimapCodec
+      (either TimedResponseTimedOut TimedResponseFinished)
+      toEither
+      $ disjointEitherCodec timedOut codec
+   where
+    toEither (TimedResponseTimedOut seconds) = Left seconds
+    toEither (TimedResponseFinished response) = Right response
+
+    timedOut :: JSONCodec Natural
+    timedOut =
+      object "TimedOut" $
+        discriminatedUnionCodec
+          "kind"
+          (\seconds -> ("timed_out", mapToEncoder seconds timeout))
+          (HashMap.singleton "timed_out" ("TimedOut", mapToDecoder id timeout))
+
+    timeout :: JSONObjectCodec Natural
+    timeout = requiredField "timeout" "The timeout the call ran past, in seconds."
 
 loadPathHelp :: Text
 loadPathHelp = "The Agda source file to load."
@@ -211,13 +270,12 @@ loadArgumentsHelp :: Text
 loadArgumentsHelp =
   "Agda command-line options for the load, such as `--safe` or `--include-path=src`."
 
-instance HasCodec LoadRequest where
-  codec =
-    object "LoadRequest" $
-      LoadRequest
-        <$> requiredField "path" loadPathHelp .= loadPath
-        <*> optionalFieldWithOmittedDefault "arguments" [] loadArgumentsHelp
-          .= loadArguments
+instance HasObjectCodec LoadRequest where
+  objectCodec =
+    LoadRequest
+      <$> requiredField "path" loadPathHelp .= loadPath
+      <*> optionalFieldWithOmittedDefault "arguments" [] loadArgumentsHelp
+        .= loadArguments
 
 instance HasCodec LoadResponse where
   codec =
@@ -318,17 +376,16 @@ giveGoalHelp = "The goal ID to fill, such as `0` for `?0`."
 giveExpressionHelp :: Text
 giveExpressionHelp = "The Agda expression to write into the goal."
 
-instance HasCodec GiveRequest where
-  codec =
-    object "GiveRequest" $
-      GiveRequest
-        <$> requiredFieldWith "load_id" loadIdCodec giveLoadIdHelp
-          .= giveLoadId
-        <*> requiredFieldWith
-          "gives"
-          (nonEmptyCodec codec)
-          "The goals to fill, in order. Each goal may appear at most once."
-          .= giveItems
+instance HasObjectCodec GiveRequest where
+  objectCodec =
+    GiveRequest
+      <$> requiredFieldWith "load_id" loadIdCodec giveLoadIdHelp
+        .= giveLoadId
+      <*> requiredFieldWith
+        "gives"
+        (nonEmptyCodec codec)
+        "The goals to fill, in order. Each goal may appear at most once."
+        .= giveItems
 
 instance HasCodec GiveItem where
   codec =
@@ -444,7 +501,7 @@ instance HasCodec GiveResponse where
 
     message :: JSONObjectCodec Text
     message = requiredField "message" "The reason the file could not be written."
-    applied :: JSONObjectCodec ([GiveEdit], LoadResponse)
+    applied :: JSONObjectCodec ([GiveEdit], TimedResponse LoadResponse)
     applied =
       (,)
         <$> requiredFieldWith "edits" (listCodec edit) "The edits written to the file."
@@ -759,8 +816,16 @@ renderGiveResponse (GiveResponseApplied edits reload) =
           <> if length edits == 1 then " edit:" else " edits:"
       )
       (map renderEdit edits)
-      <> [renderLoadResponse reload]
+      <> [renderReload reload]
  where
+  renderReload :: TimedResponse LoadResponse -> Text
+  renderReload (TimedResponseTimedOut seconds) =
+    "Loading the file again ran past the timeout of "
+      <> renderSeconds seconds
+      <> " and was canceled, so the file has not been checked since the edits \
+         \were written. Load it again with a larger timeout."
+  renderReload (TimedResponseFinished response) = renderLoadResponse response
+
   renderEdit :: GiveEdit -> Text
   renderEdit edit =
     indent $ renderGoalId (giveEditGoalId edit) <> " = " <> giveEditText edit
@@ -846,25 +911,18 @@ renderAgdaError headline e =
     [headline, indent $ errorMessage e]
       <> section "Warnings:" (map renderWarning $ errorWarnings e)
 
-renderReadOnlyTimeout :: Int -> Text
-renderReadOnlyTimeout seconds =
+renderTimedResponse :: (response -> Text) -> TimedResponse response -> Text
+renderTimedResponse _ (TimedResponseTimedOut seconds) = renderTimedOut seconds
+renderTimedResponse render (TimedResponseFinished response) = render response
+
+renderTimedOut :: Natural -> Text
+renderTimedOut seconds =
   "The call ran longer than its timeout of "
     <> renderSeconds seconds
-    <> " and was canceled. Nothing was modified, and the file loaded before \
-       \the call is still the current one, so its load ID and goal IDs remain \
-       \valid. Retry with a larger `timeout` if the work needs longer."
+    <> " and was canceled. Time spent waiting for other calls is not counted. \
+       \Retry with a larger timeout if the work needs longer."
 
-renderEditingTimeout :: Int -> Text
-renderEditingTimeout seconds =
-  "The call ran longer than its timeout of "
-    <> renderSeconds seconds
-    <> " and was canceled. If it had already written its edits, the file on \
-       \disk has changed but has not been checked, and the other tools refuse \
-       \to work against the earlier load until you call `load` again. Load the \
-       \file to see where it stands, and retry with a larger `timeout` if the \
-       \work needs longer."
-
-renderSeconds :: Int -> Text
+renderSeconds :: Natural -> Text
 renderSeconds 1 = "1 second"
 renderSeconds seconds = Text.pack (show seconds) <> " seconds"
 
