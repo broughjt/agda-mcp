@@ -26,6 +26,7 @@ module AgdaMCP.Protocol (
   giveLoadIdHelp,
   giveGoalHelp,
   giveExpressionHelp,
+  parseGoalId,
   parseLoadId,
   codecSchema,
 ) where
@@ -55,6 +56,7 @@ import AgdaMCP.Protocol.Tools (
   loadArgumentsHelp,
   loadPathHelp,
   loadTool,
+  parseGoalId,
   parseLoadId,
  )
 import AgdaMCP.Protocol.Tools.Schema (codecSchema)

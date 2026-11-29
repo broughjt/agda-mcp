@@ -31,6 +31,7 @@ module AgdaMCP.Protocol.Tools (
   renderContextEntry,
   renderWarning,
   renderGoalId,
+  parseGoalId,
   renderUnknownGoal,
   renderAgdaError,
   renderReadOnlyTimeout,
@@ -67,7 +68,7 @@ import Autodocodec (
 import Control.Monad (guard)
 import Data.HashMap.Strict qualified as HashMap
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Read qualified as Text.Read
@@ -826,6 +827,12 @@ renderWarning (Warning (_, message)) =
 
 renderGoalId :: GoalId -> Text
 renderGoalId (GoalId n) = "?" <> Text.pack (show n)
+
+parseGoalId :: Text -> Either String GoalId
+parseGoalId text =
+  case Text.Read.decimal $ fromMaybe text (Text.stripPrefix "?" text) of
+    Right (n, "") -> Right $ GoalId n
+    _ -> Left $ "expected a goal ID such as \"?0\" or \"0\", but got " <> show text
 
 renderUnknownGoal :: GoalId -> Text
 renderUnknownGoal unknownId =

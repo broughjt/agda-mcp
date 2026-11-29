@@ -67,7 +67,6 @@ import Options.Applicative (
   Parser,
   ParserInfo,
   argument,
-  auto,
   command,
   eitherReader,
   execParser,
@@ -131,7 +130,6 @@ import Text.Printf (printf)
 
 import JSONRPC (JSONRPCErrorInfo (JSONRPCErrorInfo))
 
-import AgdaMCP.Model (GoalId (..))
 import AgdaMCP.Protocol (
   GiveItem (..),
   GiveItemAction (..),
@@ -152,6 +150,7 @@ import AgdaMCP.Protocol (
   loadArgumentsHelp,
   loadPathHelp,
   loadTool,
+  parseGoalId,
   parseLoadId,
  )
 import AgdaMCP.Protocol.Client qualified as Client
@@ -354,7 +353,7 @@ invocationParser =
                           GiveInputItem
                           ( GiveItem
                               <$> argument
-                                (GoalId <$> auto)
+                                (eitherReader $ parseGoalId . Text.pack)
                                 (metavar "GOAL" <> help (Text.unpack giveGoalHelp))
                               <*> flag
                                 GiveItemActionGive
