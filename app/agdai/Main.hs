@@ -197,8 +197,8 @@ main = do
   exitWith $ outcomeExitCode outcome
 
 runCommand :: Invocation -> IO (Text, Outcome)
-runCommand (Invocation json verb) =
-  case verb of
+runCommand (Invocation json command') =
+  case command' of
     Load request -> do
       daemon <- findProjectDaemon
       -- Our current working directory and the daemon's working directory are
@@ -248,8 +248,8 @@ runCommand (Invocation json verb) =
 
 -- "Envisioning the hereafter, listenin' to Steve Wonder"
 data Invocation = Invocation
-  { commandJson :: Bool
-  , commandVerb :: Command
+  { invocationJson :: Bool
+  , invocationCommand :: Command
   }
   deriving (Eq, Show)
 
@@ -313,11 +313,11 @@ parserInformation =
 
 invocationParser :: Parser Invocation
 invocationParser =
-  -- `--json` is accepted both before and after the verb.
-  (\json (Invocation json' verb') -> Invocation (json || json') verb')
+  -- `--json` is accepted both before and after the subcommand.
+  (\json (Invocation json' command') -> Invocation (json || json') command')
     <$> jsonSwitch
     <*> subparser
-      ( metavar "VERB"
+      ( metavar "SUBCOMMAND"
           <> toolSubcommand
             loadTool
             [ "agdai load src/Foo.agda"
@@ -373,43 +373,51 @@ invocationParser =
           <> subcommand
             "status"
             "Report whether the daemon is running."
+            Nothing
             (pure Status)
           <> subcommand
             "stop"
             "Ask the daemon to exit."
+            Nothing
             (pure Stop)
           <> subcommand
             "schema"
-            "Print the JSON Schema of a verb's --json output." -- TODO(jackson)
+            "Print the JSON Schema of a subcommand's --json output." -- TODO(jackson)
+            Nothing
             ( Schema
                 <$> argument
                   (eitherReader parseSchemaSubject)
-                  (metavar "VERB" <> help "The verb whose output to describe.") -- TODO(jackson)
+                  (metavar "SUBCOMMAND" <> help "The subcommand whose output to describe.") -- TODO(jackson)
             )
       )
  where
-  subcommand name summary = verb name (progDesc summary)
+  subcommand ::
+    String ->
+    String ->
+    Maybe Pretty.Doc ->
+    Parser Command ->
+    Mod CommandFields Invocation
+  subcommand name summary footer parser =
+    command name $
+      info
+        (helper <*> (Invocation <$> jsonSwitch <*> parser))
+        (progDesc summary <> footerDoc footer)
   toolSubcommand ::
     Tool request response ->
     [Text] ->
     Parser Command ->
     Mod CommandFields Invocation
   toolSubcommand tool examples =
-    verb
+    subcommand
       (Text.unpack $ toolName tool)
-      ( progDesc (Text.unpack $ toolSummary tool)
-          <> footerDoc
-            ( Just . Pretty.vsep $
-                [ Pretty.fillSep . map Pretty.pretty . Text.words $ toolDescription tool
-                , mempty
-                , "Examples:"
-                , Pretty.indent 2 . Pretty.vsep $ map Pretty.pretty examples
-                ]
-            )
+      (Text.unpack $ toolSummary tool)
+      ( Just . Pretty.vsep $
+          [ Pretty.fillSep . map Pretty.pretty . Text.words $ toolDescription tool
+          , mempty
+          , "Examples:"
+          , Pretty.indent 2 . Pretty.vsep $ map Pretty.pretty examples
+          ]
       )
-  verb name information parser =
-    command name $
-      info (helper <*> (Invocation <$> jsonSwitch <*> parser)) information
   jsonSwitch =
     switch $
       long "json"
@@ -420,7 +428,7 @@ parseSchemaSubject "load" = Right SchemaLoad
 parseSchemaSubject "give" = Right SchemaGive
 parseSchemaSubject "status" = Right SchemaStatus
 parseSchemaSubject "stop" = Right SchemaStop
-parseSchemaSubject verb = Left $ "no verb named " <> verb <> " has JSON output"
+parseSchemaSubject name = Left $ "no subcommand named " <> name <> " has JSON output"
 
 subjectSchema :: SchemaSubject -> Object
 subjectSchema SchemaLoad = codecSchema @LoadResponse
