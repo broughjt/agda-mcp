@@ -155,8 +155,7 @@ test-suite agda-mcp-test
     Test.Harness
     Test.Interaction
     Test.Model
-    Test.Tool
-    Test.Tool.Source
+    Test.Tools.Source
   build-depends:
       agda-mcp:interaction,
       agda-mcp:model,

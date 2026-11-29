@@ -2,13 +2,12 @@
 
 module Test.Harness (
   withWarmSession,
-  runSession,
   withFixtureSession,
   withFixtureDirectory,
   withStagedFiles,
 ) where
 
-import Control.Monad.State.Strict (runStateT)
+import Control.Monad.State.Strict (evalStateT, runStateT)
 import Data.Text qualified as Text
 import System.Directory (
   copyFile,
@@ -66,7 +65,7 @@ withFixtureSession ::
   IO InteractionState -> FilePath -> (FilePath -> InteractionM a) -> IO a
 withFixtureSession warm source k =
   withStagedFiles [source] $ \directory ->
-    runSession warm (k (directory </> takeFileName source))
+    evalStateT (k (directory </> takeFileName source)) =<< warm
 
 withFixtureDirectory ::
   IO InteractionState -> FilePath -> (FilePath -> InteractionM a) -> IO a
@@ -75,7 +74,7 @@ withFixtureDirectory warm source k = do
   let sources =
         [source </> entry | entry <- entries, takeExtension entry == ".agda"]
   withStagedFiles sources $ \directory ->
-    runSession warm (k directory)
+    evalStateT (k directory) =<< warm
 
 withStagedFiles :: [FilePath] -> (FilePath -> IO a) -> IO a
 withStagedFiles sources k =
@@ -106,7 +105,3 @@ standardLibraryPath =
             \`nix develop`, which exports the pinned Agda standard library."
       )
       pure
-
--- TODO: Maybe delete this when the tool layer is written and duplicates it
-runSession :: IO InteractionState -> InteractionM a -> IO a
-runSession warm action = fst <$> (warm >>= runStateT action)

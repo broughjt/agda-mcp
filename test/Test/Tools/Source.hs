@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Test.Tool.Source (tests) where
+module Test.Tools.Source (tests) where
 
 import Data.Text (Text)
 import Data.Text qualified as Text

@@ -4,7 +4,7 @@ import Test.Tasty (defaultMain, testGroup)
 
 import Test.Interaction qualified as Interaction
 import Test.Model qualified as Model
-import Test.Tool qualified as Tool
+import Test.Tools.Source qualified as Source
 
 main :: IO ()
 main =
@@ -12,6 +12,6 @@ main =
     testGroup
       "agda-mcp"
       [ Model.tests
-      , Tool.tests
+      , Source.tests
       , Interaction.tests
       ]
