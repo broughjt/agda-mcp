@@ -79,19 +79,25 @@
         );
         standardLibrary = agdaPackages.standard-library;
         packageName = "agda-mcp";
-        # The test suite resolves the pinned standard library through
-        # AGDA_MCP_STDLIB, so the check phase needs it exactly as the dev shell
-        # does. Without it every case fails on a missing library. It also starts
-        # the daemon from PATH, where `cabal test` puts it and Setup does not.
-        unwrapped = pkgs.haskell.lib.overrideCabal (haskellPackages.callCabal2nix packageName ./. { }) (
-          drv: {
-            preCheck = (drv.preCheck or "") + ''
-              export AGDA_MCP_STDLIB=${standardLibrary}
-              export PATH=$PWD/dist/build/agdai-daemon:$PATH
-            '';
-            # Agda is built without profiling libraries, so ours cannot have them.
-            enableLibraryProfiling = false;
-          }
+        unwrapped = pkgs.lib.pipe (haskellPackages.callCabal2nix packageName ./. { }) (
+          with pkgs.haskell.lib.compose;
+          [
+            # The test suite resolves the pinned standard library through
+            # AGDA_MCP_STDLIB, so the check phase needs it exactly as the dev
+            # shell does. Without it every case fails on a missing library. It
+            # also starts the daemon from PATH, where `cabal test` puts it and
+            # Setup does not.
+            (overrideCabal (drv: {
+              preCheck = (drv.preCheck or "") + ''
+                export AGDA_MCP_STDLIB=${standardLibrary}
+                export PATH=$PWD/dist/build/agdai-daemon:$PATH
+              '';
+            }))
+            # Keeps GHC and the Haskell libraries out of the front ends'
+            # closures. It also turns off library profiling, which Agda is built
+            # without.
+            justStaticExecutables
+          ]
         );
         # Each front end is a package of wrappers around the one cabal build.
         # The servers, `agdai-daemon` and `agda-mcp`, are wrapped to start every
