@@ -165,9 +165,6 @@
             pkgs.hlint
             pkgs.ghcid
             pkgs.zlib
-            haskellPackages.tasty
-            haskellPackages.tasty-hunit
-            haskellPackages.temporary
           ];
         };
       }
