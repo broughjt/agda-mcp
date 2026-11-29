@@ -149,8 +149,7 @@ parserInformation =
     (helper <*> optionsParser)
     ( forwardOptions
         <> progDesc
-          -- TODO(jackson): Write a better help doc
-          "Serve one project's Agda requests on the listening Unix socket given as stdin. Clients start this themselves; arguments other than the options below are Agda's, and every load starts from them."
+          "Serve Agda requests on the listening Unix socket given as stdin. This is started by agdai and not intended to be started by executing it manually."
     )
 
 optionsParser :: Parser Options
