@@ -131,6 +131,7 @@ handler daemon method request = case method of
   Give -> runTool $ Tools.give request
   Goal -> runTool $ Tools.timed Tools.goal request
   Check -> runTool $ Tools.timed Tools.check request
+  Infer -> runTool $ Tools.timed Tools.infer request
  where
   -- A tool call that throws leaves the state as it was before the call.
   runTool :: Tools.ToolM a -> IO a
@@ -248,6 +249,7 @@ idleShutdown timeout = do
   doesCount Give = True
   doesCount Goal = True
   doesCount Check = True
+  doesCount Infer = True
 
 -- Helpers
 

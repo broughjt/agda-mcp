@@ -22,6 +22,8 @@ module AgdaMCP.Protocol (
   GoalResponse (..),
   CheckRequest (..),
   CheckResponse (..),
+  InferRequest (..),
+  InferResponse (..),
   TimedRequest (..),
   TimedResponse (..),
   Tool (..),
@@ -29,6 +31,7 @@ module AgdaMCP.Protocol (
   giveTool,
   goalTool,
   checkTool,
+  inferTool,
   timeoutHelp,
   defaultTimeout,
   loadPathHelp,
@@ -37,6 +40,7 @@ module AgdaMCP.Protocol (
   goalHelp,
   giveExpressionHelp,
   checkExpressionHelp,
+  inferExpressionHelp,
   normalizationHelp,
   defaultNormalization,
   renderNormalization,
@@ -63,6 +67,8 @@ import AgdaMCP.Protocol.Tools (
   GiveResponse (..),
   GoalRequest (..),
   GoalResponse (..),
+  InferRequest (..),
+  InferResponse (..),
   LoadId (..),
   LoadReport (..),
   LoadRequest (..),
@@ -78,6 +84,8 @@ import AgdaMCP.Protocol.Tools (
   giveTool,
   goalHelp,
   goalTool,
+  inferExpressionHelp,
+  inferTool,
   loadArgumentsHelp,
   loadIdHelp,
   loadPathHelp,
@@ -98,6 +106,7 @@ data Method request response where
   Give :: Method (TimedRequest GiveRequest) (TimedResponse GiveResponse)
   Goal :: Method (TimedRequest GoalRequest) (TimedResponse GoalResponse)
   Check :: Method (TimedRequest CheckRequest) (TimedResponse CheckResponse)
+  Infer :: Method (TimedRequest InferRequest) (TimedResponse InferResponse)
 
 methodName :: Method request response -> Text
 methodName Stop = "stop"
@@ -106,6 +115,7 @@ methodName Load = "load"
 methodName Give = "give"
 methodName Goal = "goal"
 methodName Check = "check"
+methodName Infer = "infer"
 
 data SomeMethod where
   SomeMethod ::
@@ -121,6 +131,7 @@ methods =
   , SomeMethod Give
   , SomeMethod Goal
   , SomeMethod Check
+  , SomeMethod Infer
   ]
 
 data StopRequest = StopRequest

@@ -144,6 +144,8 @@ import AgdaMCP.Protocol (
   GiveResponse,
   GoalRequest (..),
   GoalResponse,
+  InferRequest (..),
+  InferResponse,
   LoadId,
   LoadRequest (..),
   LoadResponse,
@@ -162,6 +164,8 @@ import AgdaMCP.Protocol (
   giveTool,
   goalHelp,
   goalTool,
+  inferExpressionHelp,
+  inferTool,
   loadArgumentsHelp,
   loadIdHelp,
   loadPathHelp,
@@ -254,6 +258,10 @@ runCommand (Invocation json command') =
       daemon <- findProjectDaemon
       (,Success) . render (toolRender checkTool) json
         <$> withDaemon daemon (flip Client.check request)
+    Infer request -> do
+      daemon <- findProjectDaemon
+      (,Success) . render (toolRender inferTool) json
+        <$> withDaemon daemon (flip Client.infer request)
     Status -> do
       daemon <- findProjectDaemon
       status <-
@@ -289,6 +297,7 @@ data Command
   | Give (TimedRequest (LoadId, GiveInput))
   | Goal (TimedRequest GoalRequest)
   | Check (TimedRequest CheckRequest)
+  | Infer (TimedRequest InferRequest)
   | Status
   | Stop
   | Schema SchemaSubject
@@ -299,6 +308,7 @@ data SchemaSubject
   | SchemaGive
   | SchemaGoal
   | SchemaCheck
+  | SchemaInfer
   | SchemaStatus
   | SchemaStop
   deriving (Eq, Show)
@@ -428,6 +438,21 @@ invocationParser =
                         <> help (Text.unpack checkExpressionHelp)
                     )
             )
+          <> toolSubcommand
+            inferTool
+            [ "agdai infer 0b7da0-6 0 'm + n'"
+            , "agdai infer 0b7da0-6 0 'm + n' --normalization normalized"
+            ]
+            ( fmap Infer . timedParser $
+                InferRequest
+                  <$> loadIdArgument
+                  <*> goalArgument
+                  <*> normalizationOption
+                  <*> strArgument
+                    ( metavar "EXPRESSION"
+                        <> help (Text.unpack inferExpressionHelp)
+                    )
+            )
           <> subcommand
             "status"
             "Report whether the daemon is running."
@@ -515,6 +540,7 @@ parseSchemaSubject "load" = Right SchemaLoad
 parseSchemaSubject "give" = Right SchemaGive
 parseSchemaSubject "goal" = Right SchemaGoal
 parseSchemaSubject "check" = Right SchemaCheck
+parseSchemaSubject "infer" = Right SchemaInfer
 parseSchemaSubject "status" = Right SchemaStatus
 parseSchemaSubject "stop" = Right SchemaStop
 parseSchemaSubject name = Left $ "no subcommand named " <> name <> " has JSON output"
@@ -524,6 +550,7 @@ subjectSchema SchemaLoad = codecSchema @(TimedResponse LoadResponse)
 subjectSchema SchemaGive = codecSchema @(TimedResponse GiveResponse)
 subjectSchema SchemaGoal = codecSchema @(TimedResponse GoalResponse)
 subjectSchema SchemaCheck = codecSchema @(TimedResponse CheckResponse)
+subjectSchema SchemaInfer = codecSchema @(TimedResponse InferResponse)
 subjectSchema SchemaStatus = codecSchema @StatusOutput
 subjectSchema SchemaStop = codecSchema @StopOutput
 

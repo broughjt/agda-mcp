@@ -6,12 +6,14 @@ module AgdaMCP.Protocol.Tools (
   giveTool,
   goalTool,
   checkTool,
+  inferTool,
   loadPathHelp,
   loadArgumentsHelp,
   loadIdHelp,
   goalHelp,
   giveExpressionHelp,
   checkExpressionHelp,
+  inferExpressionHelp,
   normalizationHelp,
   defaultNormalization,
   timeoutHelp,
@@ -35,12 +37,16 @@ module AgdaMCP.Protocol.Tools (
   GoalResponse (..),
   CheckRequest (..),
   CheckResponse (..),
+  InferRequest (..),
+  InferResponse (..),
+  InferReport (..),
   renderLoadResponse,
   renderLoadId,
   parseLoadId,
   renderGiveResponse,
   renderGoalResponse,
   renderCheckResponse,
+  renderInferResponse,
   renderNormalization,
   parseNormalization,
   renderSpan,
@@ -100,6 +106,7 @@ import AgdaMCP.Model (
   GoalId (..),
   GoalReport (..),
   GoalShape (..),
+  Have (..),
   HiddenMetavariable (..),
   NonFatalError (..),
   Normalization (..),
@@ -237,6 +244,29 @@ data CheckResponse
   | CheckResponseOk GoalId Text
   deriving (Eq, Show)
 
+data InferRequest = InferRequest
+  { inferRequestLoadId :: LoadId
+  , inferRequestGoalId :: GoalId
+  , inferRequestNormalization :: Normalization
+  , inferRequestExpression :: Text
+  }
+  deriving (Eq, Show)
+
+data InferResponse
+  = InferResponseRefused SnapshotRefusal
+  | InferResponseUnknownGoal GoalId
+  | InferResponseBlankExpression
+  | InferResponseError GoalId Error
+  | InferResponseOk GoalId InferReport
+  deriving (Eq, Show)
+
+data InferReport = InferReport
+  { inferReportExpression :: Text
+  , inferReportHave :: Have
+  , inferReportGoalBoundary :: [Text]
+  }
+  deriving (Eq, Show)
+
 -- Tools
 
 data Tool request response = Tool
@@ -291,6 +321,16 @@ checkTool =
     , toolDescription =
         "Check an expression against the type of an open goal. Nothing is modified, so use this as a dry run before give. The response states whether the expression checks, and on success reports the elaboration under \"Elaborates to:\". A failure is a normal result rather than a tool error. When the expression does not check, use infer to see its inferred type. The expression is parsed and checked in the goal's scope, so its errors carry positions in the file, counted from the goal's first character, where the expression would sit once given; give reports the same positions. The elaboration is rendered at the requested normalization. To just inspect the goal, use goal instead."
     , toolRender = renderTimedResponse renderCheckResponse
+    }
+
+inferTool :: Tool (TimedRequest InferRequest) (TimedResponse InferResponse)
+inferTool =
+  Tool
+    { toolName = "infer"
+    , toolSummary = "Infer the type of an expression at a goal."
+    , toolDescription =
+        "Infer the type of an expression in the scope of an open goal. Nothing is modified. The response reports the inferred type under \"Have at ?n:\". A failure is a normal result rather than a tool error. Inference does not consult the goal's type, so it can succeed where check fails on the same expression. The expression is parsed and its type inferred in the goal's scope, so its errors carry positions in the file, counted from the goal's first character, where the expression would sit once given; give reports the same positions. Types are rendered at the requested normalization. To just inspect the goal, use goal instead."
+    , toolRender = renderTimedResponse renderInferResponse
     }
 
 timeoutHelp :: Text
@@ -792,6 +832,93 @@ instance HasCodec CheckResponse where
           "The elaborated expression, at the requested normalization."
           .= snd
 
+inferExpressionHelp :: Text
+inferExpressionHelp = "The Agda expression to infer the type of."
+
+instance HasObjectCodec InferRequest where
+  objectCodec =
+    InferRequest
+      <$> requiredFieldWith "load_id" loadIdCodec loadIdHelp
+        .= inferRequestLoadId
+      <*> requiredFieldWith "goal" goalIdCodec goalHelp .= inferRequestGoalId
+      <*> optionalFieldWithOmittedDefaultWith
+        "normalization"
+        normalizationCodec
+        defaultNormalization
+        normalizationHelp
+        .= inferRequestNormalization
+      <*> requiredField "expression" inferExpressionHelp
+        .= inferRequestExpression
+
+instance HasCodec InferResponse where
+  codec =
+    object "InferResponse" $
+      discriminatedUnionCodec "kind" encoder $
+        HashMap.fromList
+          [
+            ( "refused"
+            , ("InferResponseRefused", mapToDecoder InferResponseRefused refusalCodec)
+            )
+          ,
+            ( "unknown_goal"
+            ,
+              ( "InferResponseUnknownGoal"
+              , mapToDecoder InferResponseUnknownGoal unknownGoalCodec
+              )
+            )
+          ,
+            ( "blank_expression"
+            , ("InferResponseBlankExpression", pureCodec InferResponseBlankExpression)
+            )
+          ,
+            ( "error"
+            , ("InferResponseError", mapToDecoder (uncurry InferResponseError) goalErrorCodec)
+            )
+          , ("ok", ("InferResponseOk", mapToDecoder (uncurry InferResponseOk) ok))
+          ]
+   where
+    encoder (InferResponseRefused refusal) = ("refused", mapToEncoder refusal refusalCodec)
+    encoder (InferResponseUnknownGoal unknownId) =
+      ("unknown_goal", mapToEncoder unknownId unknownGoalCodec)
+    encoder InferResponseBlankExpression = ("blank_expression", pureCodec ())
+    encoder (InferResponseError goalId' failure) =
+      ("error", mapToEncoder (goalId', failure) goalErrorCodec)
+    encoder (InferResponseOk goalId' report) =
+      ("ok", mapToEncoder (goalId', report) ok)
+
+    ok :: JSONObjectCodec (GoalId, InferReport)
+    ok =
+      (,)
+        <$> requiredFieldWith
+          "goal"
+          goalIdCodec
+          "The goal in whose scope the type was inferred."
+          .= fst
+        <*> inferReport .= snd
+
+    inferReport :: JSONObjectCodec InferReport
+    inferReport =
+      InferReport
+        <$> requiredField "expression" "The expression whose type was inferred."
+          .= inferReportExpression
+        <*> have .= inferReportHave
+        <*> requiredField
+          "goal_boundary"
+          "The faces of the goal's cubical boundary, empty when it has none."
+          .= inferReportGoalBoundary
+
+    have :: JSONObjectCodec Have
+    have =
+      Have
+        <$> requiredField
+          "type"
+          "The inferred type, at the requested normalization."
+          .= haveType
+        <*> requiredField
+          "boundary"
+          "The faces of the expression's cubical boundary, empty when it has none."
+          .= haveBoundary
+
 -- Model
 
 goalCodec :: JSONCodec (Goal, [ContextEntry])
@@ -1128,6 +1255,33 @@ renderCheckResponse (CheckResponseOk goalId' elaborated) =
   blocks $
     ["The expression checks at " <> renderGoalId goalId' <> "."]
       <> section "Elaborates to:" [indent elaborated]
+
+renderInferResponse :: InferResponse -> Text
+renderInferResponse (InferResponseRefused refusal) = renderSnapshotRefusal refusal
+renderInferResponse (InferResponseUnknownGoal unknownId) = renderUnknownGoal unknownId
+renderInferResponse InferResponseBlankExpression =
+  "The expression is blank. Give an Agda expression to infer the type of."
+renderInferResponse (InferResponseError goalId' failure) =
+  renderAgdaError
+    ( "Could not infer the type of the expression at "
+        <> renderGoalId goalId'
+        <> ":"
+    )
+    failure
+renderInferResponse (InferResponseOk goalId' report) =
+  blocks $
+    section
+      ("Have at " <> renderGoalId goalId' <> ":")
+      [ indent (inferReportExpression report)
+          <> "\n"
+          <> indent (indent $ ": " <> haveType (inferReportHave report))
+      ]
+      <> section
+        ("Boundary expected by " <> renderGoalId goalId' <> ":")
+        (map indent $ inferReportGoalBoundary report)
+      <> section
+        "Boundary of the expression:"
+        (map indent . haveBoundary $ inferReportHave report)
 
 -- Rendering
 

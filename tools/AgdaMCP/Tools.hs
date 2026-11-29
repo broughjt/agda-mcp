@@ -11,6 +11,7 @@ module AgdaMCP.Tools (
   give,
   goal,
   check,
+  infer,
 ) where
 
 import Control.Exception (Exception, throwIO)
@@ -42,6 +43,7 @@ import AgdaMCP.Interaction.Commands.Context qualified as Context
 import AgdaMCP.Interaction.Commands.Give qualified as Interaction.Give
 import AgdaMCP.Interaction.Commands.Goal qualified as Interaction.Goal
 import AgdaMCP.Interaction.Commands.GoalCheck qualified as Interaction.GoalCheck
+import AgdaMCP.Interaction.Commands.GoalInfer qualified as Interaction.GoalInfer
 import AgdaMCP.Interaction.Commands.Load qualified as Interaction.Load
 import AgdaMCP.Interaction.Commands.Refine qualified as Interaction.Refine
 import AgdaMCP.Model (
@@ -51,6 +53,7 @@ import AgdaMCP.Model (
   Goal (..),
   GoalError (..),
   GoalId,
+  GoalReport (..),
   MetasReport (..),
   NoLoadedFile (..),
   Normalization (..),
@@ -69,6 +72,9 @@ import AgdaMCP.Protocol.Tools (
   GiveResponse (..),
   GoalRequest (..),
   GoalResponse (..),
+  InferReport (..),
+  InferRequest (..),
+  InferResponse (..),
   LoadId (..),
   LoadReport (..),
   LoadRequest (..),
@@ -326,6 +332,33 @@ check (CheckRequest loadId goalId' normalization expression) = do
             Left (GoalUnknownId unknownId) -> CheckResponseUnknownGoal unknownId
             Left (GoalFailed failure) -> CheckResponseError goalId' failure
             Right (_, elaborated) -> CheckResponseOk goalId' elaborated
+
+infer :: InferRequest -> ToolM InferResponse
+infer (InferRequest loadId goalId' normalization expression) = do
+  found <- checkedSnapshot loadId
+  case found of
+    Left refusal -> pure $ InferResponseRefused refusal
+    Right (snapshot, _)
+      | Text.null $ Text.strip expression -> pure InferResponseBlankExpression
+      | otherwise -> do
+          response <-
+            runFromSnapshot snapshot $
+              Interaction.GoalInfer.goalInfer
+                Interaction.GoalInfer.Request
+                  { Interaction.GoalInfer.requestNormalization = normalization
+                  , Interaction.GoalInfer.requestGoalId = goalId'
+                  , Interaction.GoalInfer.requestExpression = expression
+                  }
+          pure $ case response of
+            Left (GoalUnknownId unknownId) -> InferResponseUnknownGoal unknownId
+            Left (GoalFailed failure) -> InferResponseError goalId' failure
+            Right (report, have) ->
+              InferResponseOk goalId' $
+                InferReport
+                  { inferReportExpression = expression
+                  , inferReportHave = have
+                  , inferReportGoalBoundary = goalReportBoundary report
+                  }
 
 checkedSnapshot :: LoadId -> ToolM (Either SnapshotRefusal (Snapshot, Text))
 checkedSnapshot loadId = do

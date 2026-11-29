@@ -64,12 +64,14 @@ import AgdaMCP.Protocol.Tools (
   CheckRequest,
   GiveRequest,
   GoalRequest,
+  InferRequest,
   LoadRequest,
   TimedRequest,
   Tool (..),
   checkTool,
   giveTool,
   goalTool,
+  inferTool,
   loadTool,
  )
 import AgdaMCP.Protocol.Tools.Schema qualified as JSONSchema
@@ -190,6 +192,19 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
                   , toolOpenWorldHint = Just False
                   }
           }
+      , ( mkToolDefinition
+            (toolName inferTool)
+            (toolDescription inferTool)
+            (codecSchema @(TimedRequest InferRequest))
+        )
+          { toolDefinitionAnnotations =
+              Just
+                defaultToolAnnotations
+                  { toolReadOnlyHint = Just True
+                  , toolIdempotentHint = Just True
+                  , toolOpenWorldHint = Just False
+                  }
+          }
       ]
 
   callTool :: ToolCallHandler
@@ -201,6 +216,8 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
         call goalTool $ runTool . Tools.timed Tools.goal
     | name == toolName checkTool =
         call checkTool $ runTool . Tools.timed Tools.check
+    | name == toolName inferTool =
+        call inferTool $ runTool . Tools.timed Tools.infer
     | otherwise = pure $ Left $ UnknownTool name
    where
     call ::

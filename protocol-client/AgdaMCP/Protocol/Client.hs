@@ -10,6 +10,7 @@ module AgdaMCP.Protocol.Client (
   give,
   goal,
   check,
+  infer,
 ) where
 
 import Autodocodec (HasCodec, parseJSONViaCodec, toJSONViaCodec)
@@ -45,6 +46,8 @@ import AgdaMCP.Protocol (
   GiveResponse,
   GoalRequest,
   GoalResponse,
+  InferRequest,
+  InferResponse,
   LoadRequest,
   LoadResponse,
   Method (..),
@@ -99,6 +102,10 @@ goal connection = call connection Goal
 check ::
   Handle -> TimedRequest CheckRequest -> IO (TimedResponse CheckResponse)
 check connection = call connection Check
+
+infer ::
+  Handle -> TimedRequest InferRequest -> IO (TimedResponse InferResponse)
+infer connection = call connection Infer
 
 call ::
   (HasCodec request, HasCodec response) =>
