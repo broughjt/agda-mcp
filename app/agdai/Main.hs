@@ -33,7 +33,6 @@ import Data.Aeson.Text (encodeToLazyText)
 import Data.Aeson.Types (parseEither)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.List (isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust)
 import Data.Text (Text)
@@ -66,21 +65,17 @@ import Options.Applicative (
   CommandFields,
   Mod,
   Parser,
-  ParserHelp (helpSuggestions),
   ParserInfo,
-  ParserResult (Failure),
   argument,
   auto,
   command,
-  defaultPrefs,
   eitherReader,
-  execParserPure,
+  execParser,
   failureCode,
   flag,
   flag',
   footerDoc,
   fullDesc,
-  handleParseResult,
   header,
   help,
   helper,
@@ -93,7 +88,6 @@ import Options.Applicative (
   subparser,
   switch,
  )
-import Options.Applicative.Help.Chunk (stringChunk, vcatChunks)
 import Options.Applicative.Help.Pretty qualified as Pretty
 import System.Directory (
   XdgDirectory (XdgCache),
@@ -108,7 +102,7 @@ import System.Directory (
   makeAbsolute,
   removeFile,
  )
-import System.Environment (getArgs, lookupEnv)
+import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..), exitWith)
 import System.FileLock (SharedExclusive (Exclusive), withFileLock)
 import System.FilePath (takeDirectory, takeExtension, (</>))
@@ -174,7 +168,7 @@ main = do
   hSetBuffering stderr LineBuffering
 
   (output, outcome) <-
-    (parseInvocation >>= runCommand)
+    (execParser parserInformation >>= runCommand)
       `catches` [ Handler $ \(DaemonError text) ->
                     -- No daemon could be found, started, or connected to.
                     pure (text, Unreachable)
@@ -279,39 +273,6 @@ data GiveInput
   | GiveInputStdin
   deriving (Eq, Show)
 
--- optparse reports an Agda option written before `--` as an unknown option of
--- agdai, with agdai's usage rather than load's, so we add how to pass it.
-parseInvocation :: IO Invocation
-parseInvocation = do
-  arguments <- getArgs
-  handleParseResult $
-    case execParserPure defaultPrefs parserInformation arguments of
-      Failure failure
-        | agdaOptionBeforeSeparator arguments ->
-            Failure $
-              fmap
-                ( \parserHelp ->
-                    parserHelp
-                      { helpSuggestions =
-                          vcatChunks
-                            [ helpSuggestions parserHelp
-                            , stringChunk
-                                "Agda options go after a `--`, as in `agdai load Foo.agda -- --safe`."
-                            ]
-                      }
-                )
-                failure
-      result -> result
- where
-  agdaOptionBeforeSeparator :: [String] -> Bool
-  agdaOptionBeforeSeparator arguments = case break (== "load") arguments of
-    (_, _ : rest) ->
-      any
-        ( \argument' -> "-" `isPrefixOf` argument' && argument' `notElem` ["--json", "-h", "--help"]
-        )
-        (takeWhile (/= "--") rest)
-    _ -> False
-
 parserInformation :: ParserInfo Invocation
 parserInformation =
   info
@@ -367,7 +328,7 @@ invocationParser =
                   <$> strArgument (metavar "PATH" <> help (Text.unpack loadPathHelp))
                   <*> many
                     ( strArgument $
-                        metavar "-- AGDA_ARGUMENTS..."
+                        metavar "AGDA_ARGUMENTS..."
                           <> help (Text.unpack loadArgumentsHelp)
                     )
             )
