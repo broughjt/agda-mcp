@@ -24,6 +24,8 @@ module AgdaMCP.Protocol (
   CheckResponse (..),
   InferRequest (..),
   InferResponse (..),
+  CaseSplitRequest (..),
+  CaseSplitResponse (..),
   TimedRequest (..),
   TimedResponse (..),
   Tool (..),
@@ -32,6 +34,7 @@ module AgdaMCP.Protocol (
   goalTool,
   checkTool,
   inferTool,
+  caseSplitTool,
   timeoutHelp,
   defaultTimeout,
   loadPathHelp,
@@ -47,6 +50,7 @@ module AgdaMCP.Protocol (
   parseNormalization,
   parseGoalId,
   parseLoadId,
+  parseVariable,
   codecSchema,
 ) where
 
@@ -59,6 +63,8 @@ import Autodocodec (
 import Data.Text (Text)
 
 import AgdaMCP.Protocol.Tools (
+  CaseSplitRequest (..),
+  CaseSplitResponse (..),
   CheckRequest (..),
   CheckResponse (..),
   GiveItem (..),
@@ -76,6 +82,7 @@ import AgdaMCP.Protocol.Tools (
   TimedRequest (..),
   TimedResponse (..),
   Tool (..),
+  caseSplitTool,
   checkExpressionHelp,
   checkTool,
   defaultNormalization,
@@ -94,6 +101,7 @@ import AgdaMCP.Protocol.Tools (
   parseGoalId,
   parseLoadId,
   parseNormalization,
+  parseVariable,
   renderNormalization,
   timeoutHelp,
  )
@@ -107,6 +115,8 @@ data Method request response where
   Goal :: Method (TimedRequest GoalRequest) (TimedResponse GoalResponse)
   Check :: Method (TimedRequest CheckRequest) (TimedResponse CheckResponse)
   Infer :: Method (TimedRequest InferRequest) (TimedResponse InferResponse)
+  CaseSplit ::
+    Method (TimedRequest CaseSplitRequest) (TimedResponse CaseSplitResponse)
 
 methodName :: Method request response -> Text
 methodName Stop = "stop"
@@ -116,6 +126,7 @@ methodName Give = "give"
 methodName Goal = "goal"
 methodName Check = "check"
 methodName Infer = "infer"
+methodName CaseSplit = "case-split"
 
 data SomeMethod where
   SomeMethod ::
@@ -132,6 +143,7 @@ methods =
   , SomeMethod Goal
   , SomeMethod Check
   , SomeMethod Infer
+  , SomeMethod CaseSplit
   ]
 
 data StopRequest = StopRequest

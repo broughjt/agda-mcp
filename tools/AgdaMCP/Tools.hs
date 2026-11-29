@@ -12,6 +12,7 @@ module AgdaMCP.Tools (
   goal,
   check,
   infer,
+  caseSplit,
 ) where
 
 import Control.Exception (Exception, throwIO)
@@ -26,7 +27,9 @@ import Control.Monad.State.Strict (
   modify',
  )
 import Data.Bifunctor (first)
+import Data.Char (isSpace)
 import Data.Foldable (toList, traverse_)
+import Data.List.NonEmpty (nonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import GHC.Clock (getMonotonicTime)
@@ -45,6 +48,12 @@ import AgdaMCP.Interaction.Commands.Goal qualified as Interaction.Goal
 import AgdaMCP.Interaction.Commands.GoalCheck qualified as Interaction.GoalCheck
 import AgdaMCP.Interaction.Commands.GoalInfer qualified as Interaction.GoalInfer
 import AgdaMCP.Interaction.Commands.Load qualified as Interaction.Load
+import AgdaMCP.Interaction.Commands.MakeCase (
+  MakeCaseError (..),
+  MakeCaseReport (..),
+  Split (..),
+ )
+import AgdaMCP.Interaction.Commands.MakeCase qualified as Interaction.MakeCase
 import AgdaMCP.Interaction.Commands.Refine qualified as Interaction.Refine
 import AgdaMCP.Model (
   ContextEntry,
@@ -57,11 +66,18 @@ import AgdaMCP.Model (
   MetasReport (..),
   NoLoadedFile (..),
   Normalization (..),
-  Span,
+  Position (..),
+  Span (..),
  )
 import AgdaMCP.Protocol.Tools (
+  CaseSplitEdit (..),
+  CaseSplitRejection (..),
+  CaseSplitRejectionReason (..),
+  CaseSplitRequest (..),
+  CaseSplitResponse (..),
   CheckRequest (..),
   CheckResponse (..),
+  ClauseLayout (..),
   GiveEdit (..),
   GiveEditKind (..),
   GiveItem (..),
@@ -82,12 +98,14 @@ import AgdaMCP.Protocol.Tools (
   SnapshotRefusal (..),
   TimedRequest (..),
   TimedResponse (..),
+  layoutClauses,
  )
 import AgdaMCP.Tools.Snapshots (Snapshot (..), Snapshots)
 import AgdaMCP.Tools.Snapshots qualified as Snapshots
 import AgdaMCP.Tools.Source (
   SourceRefusal (..),
   SourceUnwritable (..),
+  checkClauseSpan,
   checkHole,
   commitEdits,
   readChecked,
@@ -218,22 +236,14 @@ give (TimedRequest seconds (GiveRequest loadId items)) = do
       liftIO $
         either throwIO pure $
           traverse_ (checkHole original . giveEditSpan) edits
-      written <-
-        liftIO $
-          commitEdits (snapshotPath snapshot) original $
-            map (\edit -> (giveEditSpan edit, giveEditText edit)) edits
-      case written of
-        Left unwritable ->
-          pure . TimedResponseFinished . GiveResponseWriteFailed $
-            sourceUnwritableMessage unwritable
-        Right () -> do
-          -- The reload gets whatever the items left of the timeout.
-          elapsed <- liftIO $ subtract start <$> getMonotonicTime
-          reload <-
-            withTimeout (fromIntegral seconds - elapsed) $
-              load (LoadRequest (snapshotPath snapshot) (snapshotArguments snapshot))
-          pure . TimedResponseFinished . GiveResponseApplied edits $
-            maybe (TimedResponseTimedOut seconds) TimedResponseFinished reload
+      TimedResponseFinished
+        . either GiveResponseWriteFailed (GiveResponseApplied edits)
+        <$> writeAndReload
+          start
+          seconds
+          snapshot
+          original
+          (map (\edit -> (giveEditSpan edit, giveEditText edit)) edits)
  where
   indexedItems :: [(Int, GiveItem)]
   indexedItems = zip [0 ..] $ toList items
@@ -359,6 +369,95 @@ infer (InferRequest loadId goalId' normalization expression) = do
                   , inferReportHave = have
                   , inferReportGoalBoundary = goalReportBoundary report
                   }
+
+caseSplit ::
+  TimedRequest CaseSplitRequest -> ToolM (TimedResponse CaseSplitResponse)
+caseSplit (TimedRequest seconds (CaseSplitRequest loadId goalId' variables)) = do
+  start <- liftIO getMonotonicTime
+  checked <- withTimeout (fromIntegral seconds) $ do
+    found <- checkedSnapshot loadId
+    case found of
+      Left refusal -> pure $ Left $ CaseSplitResponseRefused refusal
+      Right (snapshot, original) -> do
+        response <-
+          runFromSnapshot snapshot $
+            Interaction.MakeCase.makeCase
+              Interaction.MakeCase.Request
+                { Interaction.MakeCase.requestGoalId = goalId'
+                , Interaction.MakeCase.requestSplit =
+                    maybe IntroduceArgumentsOrSplitResult SplitVariables $
+                      nonEmpty variables
+                }
+        pure $ case response of
+          Left MakeCaseUnknownId {} ->
+            Left $ rejected CaseSplitRejectionReasonUnknownGoal
+          Left (MakeCaseFailed failure) ->
+            Left . rejected $ CaseSplitRejectionReasonError failure
+          Right report -> Right (snapshot, original, report)
+  case checked of
+    Nothing -> pure $ TimedResponseTimedOut seconds
+    Just (Left response) -> pure $ TimedResponseFinished response
+    Just (Right (snapshot, original, report)) -> do
+      let span' = makeCaseReportSpan report
+          layout = clauseLayout original span'
+          clauses = makeCaseReportClauses report
+          edit =
+            CaseSplitEdit
+              { caseSplitEditGoalId = goalId'
+              , caseSplitEditSpan = span'
+              , caseSplitEditVariant = makeCaseReportVariant report
+              , caseSplitEditLayout = layout
+              , caseSplitEditClauses = clauses
+              , caseSplitEditCollapsesWhere = makeCaseReportCollapsesWhere report
+              }
+      liftIO . either throwIO pure $ checkClauseSpan original span'
+      TimedResponseFinished
+        . either CaseSplitResponseWriteFailed (CaseSplitResponseApplied edit)
+        <$> writeAndReload
+          start
+          seconds
+          snapshot
+          original
+          [(span', layoutClauses layout clauses)]
+ where
+  rejected :: CaseSplitRejectionReason -> CaseSplitResponse
+  rejected = CaseSplitResponseRejected . CaseSplitRejection goalId'
+
+  -- Emacs decides the layout by scanning backwards from the hole for a @;@ or
+  -- an opening brace (@agda2-make-case-action-extendlam@, agda2-mode.el). We
+  -- have the span, so the same question is whether it starts at its line's
+  -- first non-whitespace column. That covers ordinary function clauses,
+  -- @λ where@ and @λ { }@ alike, so the report's variant does not decide the
+  -- layout.
+  clauseLayout :: Text -> Span -> ClauseLayout
+  clauseLayout source span'
+    | Text.all isSpace linePrefix = OnePerLine
+    | otherwise = Inline
+   where
+    linePrefix =
+      Text.takeWhileEnd (/= '\n') $
+        Text.take (positionOffset $ spanStart span') source
+
+-- The reload gets whatever is left of the timeout of the call that started at
+-- @start@. On the left is the reason the file could not be written.
+writeAndReload ::
+  Double ->
+  Natural ->
+  Snapshot ->
+  Text ->
+  [(Span, Text)] ->
+  ToolM (Either Text (TimedResponse LoadResponse))
+writeAndReload start seconds snapshot original edits = do
+  written <- liftIO $ commitEdits (snapshotPath snapshot) original edits
+  case written of
+    Left unwritable -> pure . Left $ sourceUnwritableMessage unwritable
+    Right () -> do
+      elapsed <- liftIO $ subtract start <$> getMonotonicTime
+      reload <-
+        withTimeout (fromIntegral seconds - elapsed) $
+          load (LoadRequest (snapshotPath snapshot) (snapshotArguments snapshot))
+      pure . Right $
+        maybe (TimedResponseTimedOut seconds) TimedResponseFinished reload
 
 checkedSnapshot :: LoadId -> ToolM (Either SnapshotRefusal (Snapshot, Text))
 checkedSnapshot loadId = do

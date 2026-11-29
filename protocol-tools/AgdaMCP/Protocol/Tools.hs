@@ -7,6 +7,7 @@ module AgdaMCP.Protocol.Tools (
   goalTool,
   checkTool,
   inferTool,
+  caseSplitTool,
   loadPathHelp,
   loadArgumentsHelp,
   loadIdHelp,
@@ -40,6 +41,14 @@ module AgdaMCP.Protocol.Tools (
   InferRequest (..),
   InferResponse (..),
   InferReport (..),
+  CaseSplitRequest (..),
+  CaseSplitResponse (..),
+  CaseSplitRejection (..),
+  CaseSplitRejectionReason (..),
+  CaseSplitEdit (..),
+  ClauseLayout (..),
+  layoutClauses,
+  parseVariable,
   renderLoadResponse,
   renderLoadId,
   parseLoadId,
@@ -47,6 +56,7 @@ module AgdaMCP.Protocol.Tools (
   renderGoalResponse,
   renderCheckResponse,
   renderInferResponse,
+  renderCaseSplitResponse,
   renderNormalization,
   parseNormalization,
   renderSpan,
@@ -108,6 +118,7 @@ import AgdaMCP.Model (
   GoalShape (..),
   Have (..),
   HiddenMetavariable (..),
+  MakeCaseVariant (..),
   NonFatalError (..),
   Normalization (..),
   Position (..),
@@ -267,6 +278,45 @@ data InferReport = InferReport
   }
   deriving (Eq, Show)
 
+data CaseSplitRequest = CaseSplitRequest
+  { caseSplitRequestLoadId :: LoadId
+  , caseSplitRequestGoalId :: GoalId
+  , caseSplitRequestVariables :: [Text]
+  -- ^ Empty introduces the clause's remaining arguments.
+  }
+  deriving (Eq, Show)
+
+data CaseSplitResponse
+  = CaseSplitResponseRefused SnapshotRefusal
+  | CaseSplitResponseRejected CaseSplitRejection
+  | CaseSplitResponseWriteFailed Text
+  | CaseSplitResponseApplied CaseSplitEdit (TimedResponse LoadResponse)
+  deriving (Eq, Show)
+
+data CaseSplitRejection = CaseSplitRejection
+  { caseSplitRejectionGoalId :: GoalId
+  , caseSplitRejectionReason :: CaseSplitRejectionReason
+  }
+  deriving (Eq, Show)
+
+data CaseSplitRejectionReason
+  = CaseSplitRejectionReasonUnknownGoal
+  | CaseSplitRejectionReasonError Error
+  deriving (Eq, Show)
+
+data CaseSplitEdit = CaseSplitEdit
+  { caseSplitEditGoalId :: GoalId
+  , caseSplitEditSpan :: Span
+  , caseSplitEditVariant :: MakeCaseVariant
+  , caseSplitEditLayout :: ClauseLayout
+  , caseSplitEditClauses :: [Text]
+  , caseSplitEditCollapsesWhere :: Bool
+  }
+  deriving (Eq, Show)
+
+data ClauseLayout = OnePerLine | Inline
+  deriving (Eq, Show)
+
 -- Tools
 
 data Tool request response = Tool
@@ -293,15 +343,8 @@ giveTool =
     , toolSummary = "Fill goals with expressions."
     , toolDescription =
         "Fill open goals of a loaded file by writing expressions into them. The goals are filled in order, and are either all accepted or all rejected. On failure, nothing is written and the load ID and corresponding goal IDs stay valid. On success, the file is rewritten and loaded again, and a new load ID and goal IDs replace the old ones. The written expressions may differ from the input expressions (parenthesized, or computed by a refine)."
-    , toolRender = render
+    , toolRender = renderEditingTimedResponse renderGiveResponse
     }
- where
-  render :: TimedResponse GiveResponse -> Text
-  render (TimedResponseTimedOut seconds) =
-    renderTimedOut seconds
-      <> " No edits were written, and the load ID and its goal IDs are still \
-         \valid."
-  render (TimedResponseFinished response) = renderGiveResponse response
 
 goalTool :: Tool (TimedRequest GoalRequest) (TimedResponse GoalResponse)
 goalTool =
@@ -331,6 +374,17 @@ inferTool =
     , toolDescription =
         "Infer the type of an expression in the scope of an open goal. Nothing is modified. The response reports the inferred type under \"Have at ?n:\". A failure is a normal result rather than a tool error. Inference does not consult the goal's type, so it can succeed where check fails on the same expression. The expression is parsed and its type inferred in the goal's scope, so its errors carry positions in the file, counted from the goal's first character, where the expression would sit once given; give reports the same positions. Types are rendered at the requested normalization. To just inspect the goal, use goal instead."
     , toolRender = renderTimedResponse renderInferResponse
+    }
+
+caseSplitTool ::
+  Tool (TimedRequest CaseSplitRequest) (TimedResponse CaseSplitResponse)
+caseSplitTool =
+  Tool
+    { toolName = "case-split"
+    , toolSummary = "Split a goal's clause into cases."
+    , toolDescription =
+        "Split an open goal into cases, replacing the clause containing the goal with one clause per case. Pass the pattern variables to split on, or the empty list to introduce the clause's remaining arguments. A variable not currently in scope is revealed as a visible pattern rather than split on."
+    , toolRender = renderEditingTimedResponse renderCaseSplitResponse
     }
 
 timeoutHelp :: Text
@@ -919,6 +973,166 @@ instance HasCodec InferResponse where
           "The faces of the expression's cubical boundary, empty when it has none."
           .= haveBoundary
 
+instance HasObjectCodec CaseSplitRequest where
+  objectCodec =
+    CaseSplitRequest
+      <$> requiredFieldWith "load_id" loadIdCodec loadIdHelp
+        .= caseSplitRequestLoadId
+      <*> requiredFieldWith "goal" goalIdCodec goalHelp
+        .= caseSplitRequestGoalId
+      <*> requiredFieldWith
+        "variables"
+        (listCodec $ bimapCodec parseVariable id textCodec)
+        "The pattern variables to split on, by name. An empty list instead introduces the clause's remaining arguments."
+        .= caseSplitRequestVariables
+
+{- | Reject names that would select a different split than the one asked for.
+The interaction library joins the names into the string Agda splits with
+@words@, so @"."@ would reach the ellipsis branch this tool does not expose,
+and a name carrying whitespace would silently become a different number of
+variables.
+-}
+parseVariable :: Text -> Either String Text
+parseVariable name
+  | name == "." =
+      Left
+        "expected a pattern variable name, but got \".\", which Agda reads as \
+        \the ellipsis of a with-clause rather than as a variable"
+  | Text.words name == [name] = Right name
+  | null (Text.words name) =
+      Left $ "expected a pattern variable name, but got " <> show name
+  | length (Text.words name) == 1 =
+      Left $
+        "expected a pattern variable name with no surrounding whitespace, but \
+        \got "
+          <> show name
+  | otherwise =
+      Left $
+        "expected a single pattern variable name, but got "
+          <> show name
+          <> ", which is "
+          <> show (length $ Text.words name)
+          <> " names; send each as its own entry"
+
+instance HasCodec CaseSplitResponse where
+  codec =
+    object "CaseSplitResponse" $
+      discriminatedUnionCodec "kind" encoder $
+        HashMap.fromList
+          [
+            ( "refused"
+            , ("CaseSplitResponseRefused", mapToDecoder CaseSplitResponseRefused refusalCodec)
+            )
+          ,
+            ( "rejected"
+            , ("CaseSplitResponseRejected", mapToDecoder CaseSplitResponseRejected rejection)
+            )
+          ,
+            ( "write_failed"
+            ,
+              ( "CaseSplitResponseWriteFailed"
+              , mapToDecoder CaseSplitResponseWriteFailed message
+              )
+            )
+          ,
+            ( "applied"
+            ,
+              ( "CaseSplitResponseApplied"
+              , mapToDecoder (uncurry CaseSplitResponseApplied) applied
+              )
+            )
+          ]
+   where
+    encoder (CaseSplitResponseRefused refusal) = ("refused", mapToEncoder refusal refusalCodec)
+    encoder (CaseSplitResponseRejected rejection') = ("rejected", mapToEncoder rejection' rejection)
+    encoder (CaseSplitResponseWriteFailed message') = ("write_failed", mapToEncoder message' message)
+    encoder (CaseSplitResponseApplied edit' reload) = ("applied", mapToEncoder (edit', reload) applied)
+
+    rejection :: JSONObjectCodec CaseSplitRejection
+    rejection =
+      CaseSplitRejection
+        <$> requiredFieldWith "goal" goalIdCodec "The goal that was not split."
+          .= caseSplitRejectionGoalId
+        <*> requiredFieldWith "reason" rejectionReason "The reason the split was rejected."
+          .= caseSplitRejectionReason
+
+    rejectionReason :: JSONCodec CaseSplitRejectionReason
+    rejectionReason =
+      object "CaseSplitRejectionReason" $
+        discriminatedUnionCodec "kind" reasonEncoder $
+          HashMap.fromList
+            [
+              ( "unknown_goal"
+              ,
+                ( "CaseSplitRejectionReasonUnknownGoal"
+                , pureCodec CaseSplitRejectionReasonUnknownGoal
+                )
+              )
+            ,
+              ( "error"
+              ,
+                ( "CaseSplitRejectionReasonError"
+                , mapToDecoder CaseSplitRejectionReasonError failure
+                )
+              )
+            ]
+
+    reasonEncoder CaseSplitRejectionReasonUnknownGoal = ("unknown_goal", pureCodec ())
+    reasonEncoder (CaseSplitRejectionReasonError failure') =
+      ("error", mapToEncoder failure' failure)
+
+    failure :: JSONObjectCodec Error
+    failure =
+      requiredFieldWith
+        "error"
+        (object "Error" errorCodec)
+        "The error preventing the split."
+
+    message :: JSONObjectCodec Text
+    message = requiredField "message" "The reason the file could not be written."
+
+    applied :: JSONObjectCodec (CaseSplitEdit, TimedResponse LoadResponse)
+    applied =
+      (,)
+        <$> requiredFieldWith "edit" edit "The edit written to the file."
+          .= fst
+        <*> requiredField "reload" "The result of loading the file after the edit."
+          .= snd
+
+    edit :: JSONCodec CaseSplitEdit
+    edit =
+      object "CaseSplitEdit" $
+        CaseSplitEdit
+          <$> requiredFieldWith "goal" goalIdCodec "The goal that was split."
+            .= caseSplitEditGoalId
+          <*> requiredFieldWith "span" spanCodec "The part of the file that was replaced."
+            .= caseSplitEditSpan
+          <*> requiredFieldWith
+            "variant"
+            ( stringConstCodec $
+                (MakeCaseFunction, "function")
+                  :| [(MakeCaseExtendedLambda, "extended_lambda")]
+            )
+            "Whether the clause belongs to a function definition or to a pattern-matching lambda."
+            .= caseSplitEditVariant
+          <*> requiredFieldWith
+            "layout"
+            ( stringConstCodec $
+                (OnePerLine, "one_per_line") :| [(Inline, "inline")]
+            )
+            "Whether the clauses were written one per line or on one line separated by semicolons."
+            .= caseSplitEditLayout
+          <*> requiredField "clauses" "The clauses that replaced the split clause."
+            .= caseSplitEditClauses
+          <*> requiredField
+            "collapses_where"
+            "Whether a `where` block that followed the split clause now belongs to the last new clause alone."
+            .= caseSplitEditCollapsesWhere
+
+layoutClauses :: ClauseLayout -> [Text] -> Text
+layoutClauses OnePerLine = Text.intercalate "\n"
+layoutClauses Inline = Text.intercalate " ; "
+
 -- Model
 
 goalCodec :: JSONCodec (Goal, [ContextEntry])
@@ -1188,12 +1402,7 @@ renderGiveResponse (GiveResponseRejected rejection) =
     GiveRejectionReasonError _ failure ->
       indent (errorMessage failure)
         : section "Warnings:" (map renderWarning $ errorWarnings failure)
-renderGiveResponse (GiveResponseWriteFailed message) =
-  blocks
-    [ "Could not write the file, so it was not modified. The load ID and its \
-      \goal IDs are still valid."
-    , indent message
-    ]
+renderGiveResponse (GiveResponseWriteFailed message) = renderWriteFailed message
 renderGiveResponse (GiveResponseApplied edits reload) =
   blocks $
     section
@@ -1204,14 +1413,6 @@ renderGiveResponse (GiveResponseApplied edits reload) =
       (map renderEdit edits)
       <> [renderReload reload]
  where
-  renderReload :: TimedResponse LoadResponse -> Text
-  renderReload (TimedResponseTimedOut seconds) =
-    "Loading the file again ran past the timeout of "
-      <> renderSeconds seconds
-      <> " and was canceled, so the file has not been checked since the edits \
-         \were written. Load it again with a larger timeout."
-  renderReload (TimedResponseFinished response) = renderLoadResponse response
-
   renderEdit :: GiveEdit -> Text
   renderEdit edit =
     indent $ renderGoalId (giveEditGoalId edit) <> " = " <> giveEditText edit
@@ -1282,6 +1483,73 @@ renderInferResponse (InferResponseOk goalId' report) =
       <> section
         "Boundary of the expression:"
         (map indent . haveBoundary $ inferReportHave report)
+
+renderWriteFailed :: Text -> Text
+renderWriteFailed message =
+  blocks
+    [ "Could not write the file, so it was not modified. The load ID and its \
+      \goal IDs are still valid."
+    , indent message
+    ]
+
+renderReload :: TimedResponse LoadResponse -> Text
+renderReload (TimedResponseTimedOut seconds) =
+  "Loading the file again ran past the timeout of "
+    <> renderSeconds seconds
+    <> " and was canceled, so the file has not been checked since the edits \
+       \were written. Load it again with a larger timeout."
+renderReload (TimedResponseFinished response) = renderLoadResponse response
+
+renderCaseSplitResponse :: CaseSplitResponse -> Text
+renderCaseSplitResponse (CaseSplitResponseRefused refusal) =
+  renderSnapshotRefusal refusal
+renderCaseSplitResponse (CaseSplitResponseRejected rejection) =
+  blocks $ header : reason
+ where
+  header =
+    "Cannot split "
+      <> renderGoalId (caseSplitRejectionGoalId rejection)
+      <> ". No edits were written, and the load ID and its goal IDs are still \
+         \valid."
+  reason = case caseSplitRejectionReason rejection of
+    CaseSplitRejectionReasonUnknownGoal ->
+      [ indent
+          "There is no such goal in the current load. Check the goal IDs in \
+          \the most recent result."
+      ]
+    CaseSplitRejectionReasonError failure ->
+      indent (errorMessage failure)
+        : section "Warnings:" (map renderWarning $ errorWarnings failure)
+renderCaseSplitResponse (CaseSplitResponseWriteFailed message) =
+  renderWriteFailed message
+renderCaseSplitResponse (CaseSplitResponseApplied edit reload) =
+  blocks $
+    section
+      ( "Replaced the clause at "
+          <> renderGoalId (caseSplitEditGoalId edit)
+          <> " with "
+          <> countClauses (length $ caseSplitEditClauses edit)
+          <> ":"
+      )
+      [ indent $
+          layoutClauses (caseSplitEditLayout edit) (caseSplitEditClauses edit)
+      ]
+      <> ( if caseSplitEditCollapsesWhere edit
+             then
+               [ "Warning: the `where` block that followed the clause you \
+                 \split now belongs to the last of the new clauses alone, so \
+                 \the earlier clauses cannot see its bindings. If they use \
+                 \those bindings, the reload below reports the errors. Lift \
+                 \the bindings to the enclosing module or give each clause \
+                 \its own `where` block."
+               ]
+             else mempty
+         )
+      <> [renderReload reload]
+ where
+  countClauses :: Int -> Text
+  countClauses 1 = "1 clause"
+  countClauses n = Text.pack (show n) <> " clauses"
 
 -- Rendering
 
@@ -1367,6 +1635,15 @@ renderAgdaError headline e =
 renderTimedResponse :: (response -> Text) -> TimedResponse response -> Text
 renderTimedResponse _ (TimedResponseTimedOut seconds) = renderTimedOut seconds
 renderTimedResponse render (TimedResponseFinished response) = render response
+
+renderEditingTimedResponse ::
+  (response -> Text) -> TimedResponse response -> Text
+renderEditingTimedResponse _ (TimedResponseTimedOut seconds) =
+  renderTimedOut seconds
+    <> " No edits were written, and the load ID and its goal IDs are still \
+       \valid."
+renderEditingTimedResponse render (TimedResponseFinished response) =
+  render response
 
 renderTimedOut :: Natural -> Text
 renderTimedOut seconds =

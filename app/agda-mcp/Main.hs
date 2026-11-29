@@ -61,6 +61,7 @@ import System.IO (
  )
 
 import AgdaMCP.Protocol.Tools (
+  CaseSplitRequest,
   CheckRequest,
   GiveRequest,
   GoalRequest,
@@ -68,6 +69,7 @@ import AgdaMCP.Protocol.Tools (
   LoadRequest,
   TimedRequest,
   Tool (..),
+  caseSplitTool,
   checkTool,
   giveTool,
   goalTool,
@@ -205,6 +207,20 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
                   , toolOpenWorldHint = Just False
                   }
           }
+      , ( mkToolDefinition
+            (toolName caseSplitTool)
+            (toolDescription caseSplitTool)
+            (codecSchema @(TimedRequest CaseSplitRequest))
+        )
+          { toolDefinitionAnnotations =
+              Just
+                defaultToolAnnotations
+                  { toolReadOnlyHint = Just False
+                  , toolDestructiveHint = Just True
+                  , toolIdempotentHint = Just False
+                  , toolOpenWorldHint = Just False
+                  }
+          }
       ]
 
   callTool :: ToolCallHandler
@@ -218,6 +234,8 @@ handlers toolState = noHandlers {tools = Just (listTools, callTool)}
         call checkTool $ runTool . Tools.timed Tools.check
     | name == toolName inferTool =
         call inferTool $ runTool . Tools.timed Tools.infer
+    | name == toolName caseSplitTool =
+        call caseSplitTool $ runTool . Tools.caseSplit
     | otherwise = pure $ Left $ UnknownTool name
    where
     call ::

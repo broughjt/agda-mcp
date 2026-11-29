@@ -11,6 +11,7 @@ module AgdaMCP.Protocol.Client (
   goal,
   check,
   infer,
+  caseSplit,
 ) where
 
 import Autodocodec (HasCodec, parseJSONViaCodec, toJSONViaCodec)
@@ -40,6 +41,8 @@ import System.IO (Handle, hFlush, hIsEOF)
 import System.IO.Error (isResourceVanishedError)
 
 import AgdaMCP.Protocol (
+  CaseSplitRequest,
+  CaseSplitResponse,
   CheckRequest,
   CheckResponse,
   GiveRequest,
@@ -106,6 +109,12 @@ check connection = call connection Check
 infer ::
   Handle -> TimedRequest InferRequest -> IO (TimedResponse InferResponse)
 infer connection = call connection Infer
+
+caseSplit ::
+  Handle ->
+  TimedRequest CaseSplitRequest ->
+  IO (TimedResponse CaseSplitResponse)
+caseSplit connection = call connection CaseSplit
 
 call ::
   (HasCodec request, HasCodec response) =>

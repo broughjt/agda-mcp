@@ -136,6 +136,8 @@ import Text.Printf (printf)
 import JSONRPC (JSONRPCErrorInfo (JSONRPCErrorInfo))
 
 import AgdaMCP.Protocol (
+  CaseSplitRequest (..),
+  CaseSplitResponse,
   CheckRequest (..),
   CheckResponse,
   GiveItem (..),
@@ -155,6 +157,7 @@ import AgdaMCP.Protocol (
   TimedRequest (..),
   TimedResponse,
   Tool (..),
+  caseSplitTool,
   checkExpressionHelp,
   checkTool,
   codecSchema,
@@ -174,6 +177,7 @@ import AgdaMCP.Protocol (
   parseGoalId,
   parseLoadId,
   parseNormalization,
+  parseVariable,
   renderNormalization,
   timeoutHelp,
  )
@@ -262,6 +266,10 @@ runCommand (Invocation json command') =
       daemon <- findProjectDaemon
       (,Success) . render (toolRender inferTool) json
         <$> withDaemon daemon (flip Client.infer request)
+    CaseSplit request -> do
+      daemon <- findProjectDaemon
+      (,Success) . render (toolRender caseSplitTool) json
+        <$> withDaemon daemon (flip Client.caseSplit request)
     Status -> do
       daemon <- findProjectDaemon
       status <-
@@ -298,6 +306,7 @@ data Command
   | Goal (TimedRequest GoalRequest)
   | Check (TimedRequest CheckRequest)
   | Infer (TimedRequest InferRequest)
+  | CaseSplit (TimedRequest CaseSplitRequest)
   | Status
   | Stop
   | Schema SchemaSubject
@@ -309,6 +318,7 @@ data SchemaSubject
   | SchemaGoal
   | SchemaCheck
   | SchemaInfer
+  | SchemaCaseSplit
   | SchemaStatus
   | SchemaStop
   deriving (Eq, Show)
@@ -453,6 +463,25 @@ invocationParser =
                         <> help (Text.unpack inferExpressionHelp)
                     )
             )
+          <> toolSubcommand
+            caseSplitTool
+            [ "agdai case-split 0b7da0-6 0 n"
+            , "agdai case-split 0b7da0-6 0 m n"
+            , "agdai case-split 0b7da0-6 0"
+            ]
+            ( fmap CaseSplit . timedParser $
+                CaseSplitRequest
+                  <$> loadIdArgument
+                  <*> goalArgument
+                  <*> many
+                    ( argument
+                        (eitherReader $ parseVariable . Text.pack)
+                        ( metavar "VARIABLE..."
+                            <> help
+                              "A pattern variable to split on. With no variables, the clause's remaining arguments are introduced."
+                        )
+                    )
+            )
           <> subcommand
             "status"
             "Report whether the daemon is running."
@@ -541,6 +570,7 @@ parseSchemaSubject "give" = Right SchemaGive
 parseSchemaSubject "goal" = Right SchemaGoal
 parseSchemaSubject "check" = Right SchemaCheck
 parseSchemaSubject "infer" = Right SchemaInfer
+parseSchemaSubject "case-split" = Right SchemaCaseSplit
 parseSchemaSubject "status" = Right SchemaStatus
 parseSchemaSubject "stop" = Right SchemaStop
 parseSchemaSubject name = Left $ "no subcommand named " <> name <> " has JSON output"
@@ -551,6 +581,7 @@ subjectSchema SchemaGive = codecSchema @(TimedResponse GiveResponse)
 subjectSchema SchemaGoal = codecSchema @(TimedResponse GoalResponse)
 subjectSchema SchemaCheck = codecSchema @(TimedResponse CheckResponse)
 subjectSchema SchemaInfer = codecSchema @(TimedResponse InferResponse)
+subjectSchema SchemaCaseSplit = codecSchema @(TimedResponse CaseSplitResponse)
 subjectSchema SchemaStatus = codecSchema @StatusOutput
 subjectSchema SchemaStop = codecSchema @StopOutput
 
