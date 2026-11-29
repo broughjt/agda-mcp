@@ -332,7 +332,7 @@ loadTool =
     { toolName = "load"
     , toolSummary = "Load and type-check an Agda file."
     , toolDescription =
-        "Load and type-check an Agda source file. On success, report a load ID and each open goal with its local context and type, followed by any unsolved metavariables that are not goals, warnings, and non-fatal errors. On failure, print the error and associated warnings. Other tools take the generated load ID to reference the checked state of the file. They refuse when the file has changed on disk or has been loaded again, so reload after editing the file manually."
+        "Load and type-check an Agda source file. On success, reports a load ID and each open goal with its local context and type, followed by any unsolved metavariables that are not goals, warnings, and non-fatal errors. On failure, prints the error and associated warnings. Other tools take the generated load ID to reference the checked state of the file. They refuse when the file has changed on disk or has been loaded again, so reload after editing the file manually."
     , toolRender = renderTimedResponse renderLoadResponse
     }
 
@@ -352,7 +352,7 @@ goalTool =
     { toolName = "goal"
     , toolSummary = "Show a goal's type and context."
     , toolDescription =
-        "Inspect an open goal of a loaded file without modifying anything. Reports the goal's type, its local context, its cubical boundary when the goal has one, and any unsolved constraints mentioning the goal. Types are rendered at the requested normalization. To try an expression at a goal, use check or infer instead."
+        "Inspect an open goal of a loaded file without modifying anything. Reports the type of the goal, its local context, its cubical boundary when there is one, and any unsolved constraints mentioning the goal. Types are rendered at the requested normalization."
     , toolRender = renderTimedResponse renderGoalResponse
     }
 
@@ -362,7 +362,7 @@ checkTool =
     { toolName = "check"
     , toolSummary = "Check an expression against a goal's type."
     , toolDescription =
-        "Check an expression against the type of an open goal. Nothing is modified, so use this as a dry run before give. The response states whether the expression checks, and on success reports the elaboration under \"Elaborates to:\". A failure is a normal result rather than a tool error. When the expression does not check, use infer to see its inferred type. The expression is parsed and checked in the goal's scope, so its errors carry positions in the file, counted from the goal's first character, where the expression would sit once given; give reports the same positions. The elaboration is rendered at the requested normalization. To just inspect the goal, use goal instead."
+        "Check an expression against the type of an open goal. Nothing is modified, so this may be used as a dry run before give. The response states whether the expression checks, and on success reports the elaborated expression. The elaboration is rendered at the requested normalization."
     , toolRender = renderTimedResponse renderCheckResponse
     }
 
@@ -372,7 +372,7 @@ inferTool =
     { toolName = "infer"
     , toolSummary = "Infer the type of an expression at a goal."
     , toolDescription =
-        "Infer the type of an expression in the scope of an open goal. Nothing is modified. The response reports the inferred type under \"Have at ?n:\". A failure is a normal result rather than a tool error. Inference does not consult the goal's type, so it can succeed where check fails on the same expression. The expression is parsed and its type inferred in the goal's scope, so its errors carry positions in the file, counted from the goal's first character, where the expression would sit once given; give reports the same positions. Types are rendered at the requested normalization. To just inspect the goal, use goal instead."
+        "Infer the type of an expression in the scope of an open goal. Nothing is modified. Types are rendered at the requested normalization."
     , toolRender = renderTimedResponse renderInferResponse
     }
 
@@ -535,7 +535,7 @@ refusalCodec =
     "The reason the load ID was refused."
 
 loadIdHelp :: Text
-loadIdHelp = "The load ID that `load` returned for the file."
+loadIdHelp = "The load ID returned for the file."
 
 goalHelp :: Text
 goalHelp = "The goal ID, such as `0` for `?0`."
@@ -699,7 +699,7 @@ instance HasCodec GiveResponse where
 
 normalizationHelp :: Text
 normalizationHelp =
-  "How much to normalize reported types. Defaults to `simplified`, which is what Agda's interactive goal display shows, but which does not unfold definitions. `normalized` unfolds definitions all the way, while `asis` reports types exactly as written."
+  "The degree to which to normalize reported types. Defaults to `simplified`, which is what Agda's interactive goal display shows, but which does not unfold definitions. The `normalized` option unfolds definitions all the way, while `asis` reports types exactly as written."
 
 -- Agda's Emacs mode displays goals simplified unless given a prefix argument
 -- (@agda2-maybe-normalised@, agda2-mode.el).
@@ -792,7 +792,7 @@ instance HasCodec GoalResponse where
         <*> requiredFieldWith
           "normalization"
           normalizationCodec
-          "How much the reported types were normalized."
+          "The degree to which the reported types were normalized."
           .= (\(_, normalization, _) -> normalization)
         <*> goalReport .= (\(_, _, report) -> report)
 
@@ -803,7 +803,7 @@ instance HasCodec GoalResponse where
           .= goalReportShape
         <*> requiredField
           "boundary"
-          "The faces of the goal's cubical boundary, empty when it has none."
+          "The faces of the goal's cubical boundary, empty when there is none."
           .= goalReportBoundary
         <*> requiredFieldWith
           "context"
@@ -883,7 +883,7 @@ instance HasCodec CheckResponse where
           .= fst
         <*> requiredField
           "elaboration"
-          "The elaborated expression, at the requested normalization."
+          "The elaborated expression at the requested normalization."
           .= snd
 
 inferExpressionHelp :: Text
@@ -958,7 +958,7 @@ instance HasCodec InferResponse where
         <*> have .= inferReportHave
         <*> requiredField
           "goal_boundary"
-          "The faces of the goal's cubical boundary, empty when it has none."
+          "The faces of the goal's cubical boundary, empty when there is none."
           .= inferReportGoalBoundary
 
     have :: JSONObjectCodec Have
@@ -970,7 +970,7 @@ instance HasCodec InferResponse where
           .= haveType
         <*> requiredField
           "boundary"
-          "The faces of the expression's cubical boundary, empty when it has none."
+          "The faces of the expression's cubical boundary, empty when there is none."
           .= haveBoundary
 
 instance HasObjectCodec CaseSplitRequest where
@@ -986,12 +986,6 @@ instance HasObjectCodec CaseSplitRequest where
         "The pattern variables to split on, by name. An empty list instead introduces the clause's remaining arguments."
         .= caseSplitRequestVariables
 
-{- | Reject names that would select a different split than the one asked for.
-The interaction library joins the names into the string Agda splits with
-@words@, so @"."@ would reach the ellipsis branch this tool does not expose,
-and a name carrying whitespace would silently become a different number of
-variables.
--}
 parseVariable :: Text -> Either String Text
 parseVariable name
   | name == "." =

@@ -372,8 +372,8 @@ caseSplit ::
 caseSplit (TimedRequest seconds (CaseSplitRequest loadId goalId' variables)) = do
   start <- liftIO getMonotonicTime
   checked <- withTimeout (fromIntegral seconds) $ do
-    found <- checkedSnapshot loadId
-    case found of
+    snapshotResult <- checkedSnapshot loadId
+    case snapshotResult of
       Left refusal -> pure $ Left $ CaseSplitResponseRefused refusal
       Right (snapshot, original) -> do
         response <-
@@ -389,7 +389,7 @@ caseSplit (TimedRequest seconds (CaseSplitRequest loadId goalId' variables)) = d
           Left MakeCaseUnknownId {} ->
             Left $ rejected CaseSplitRejectionReasonUnknownGoal
           Left (MakeCaseFailed failure) ->
-            Left . rejected $ CaseSplitRejectionReasonError failure
+            Left $ rejected $ CaseSplitRejectionReasonError failure
           Right report -> Right (snapshot, original, report)
   case checked of
     Nothing -> pure $ TimedResponseTimedOut seconds
@@ -407,7 +407,7 @@ caseSplit (TimedRequest seconds (CaseSplitRequest loadId goalId' variables)) = d
               , caseSplitEditClauses = clauses
               , caseSplitEditCollapsesWhere = makeCaseReportCollapsesWhere report
               }
-      liftIO . either throwIO pure $ checkClauseSpan original span'
+      liftIO $ either throwIO pure $ checkClauseSpan original span'
       TimedResponseFinished
         . either CaseSplitResponseWriteFailed (CaseSplitResponseApplied edit)
         <$> writeAndReload
@@ -435,8 +435,6 @@ caseSplit (TimedRequest seconds (CaseSplitRequest loadId goalId' variables)) = d
       Text.takeWhileEnd (/= '\n') $
         Text.take (positionOffset $ spanStart span') source
 
--- The reload gets whatever is left of the timeout of the call that started at
--- @start@. On the left is the reason the file could not be written.
 writeAndReload ::
   Double ->
   Natural ->
