@@ -189,7 +189,7 @@ loadTool =
     { toolName = "load"
     , toolSummary = "Load and type-check an Agda file."
     , toolDescription =
-        "Load and type-check an Agda source file, in any of Agda's formats, including literate ones such as `.lagda.md`. On success, it reports a load ID and each open goal with its local context and type, followed by any unsolved metavariables that are not goals, warnings and non-fatal errors. On failure, it reports Agda's error and the warnings that came with it. The other tools take the load ID to mean this checked state of the file. They refuse it once the file has changed on disk or has been loaded again, so load again after editing the file."
+        "Load and type-check an Agda source file. On success, report a load ID and each open goal with its local context and type, followed by any unsolved metavariables that are not goals, warnings, and non-fatal errors. On failure, print the error and associated warnings. Other tools take the generated load ID to reference the checked state of the file. They refuse when the file has changed on disk or has been loaded again, so reload after editing the file manually."
     , toolRender = renderLoadResponse
     }
 
@@ -199,7 +199,7 @@ giveTool =
     { toolName = "give"
     , toolSummary = "Fill goals with expressions."
     , toolDescription =
-        "Fill open goals of a loaded file by writing expressions into them. The goals are filled in order, all or nothing: if Agda rejects one, nothing is written and the load ID and its goal IDs stay valid. If all are accepted, the file is rewritten and loaded again. The response then carries the new load, whose load ID and goal IDs replace the old ones. What is written is Agda's version of the expression, which may differ from the text sent (parenthesized, or computed by a refine), and the response shows it. The load ID is refused if the file has changed on disk since it was loaded. Files are written back as UTF-8 with LF line endings."
+        "Fill open goals of a loaded file by writing expressions into them. The goals are filled in order, and are either all accepted or all rejected. On failure, nothing is written and the load ID and corresponding goal IDs stay valid. On success, the file is rewritten and loaded again, and a new load ID and goal IDs replace the old ones. The written expressions may differ from the input expressions (parenthesized, or computed by a refine)."
     , toolRender = renderGiveResponse
     }
 
@@ -208,7 +208,7 @@ loadPathHelp = "The Agda source file to load."
 
 loadArgumentsHelp :: Text
 loadArgumentsHelp =
-  "Agda command-line options for this load, such as `--safe` or `--include-path=src`."
+  "Agda command-line options for the load, such as `--safe` or `--include-path=src`."
 
 instance HasCodec LoadRequest where
   codec =
@@ -235,22 +235,28 @@ instance HasCodec LoadResponse where
 loadReportCodec :: JSONObjectCodec LoadReport
 loadReportCodec =
   LoadReport
-    <$> requiredFieldWith "load_id" loadIdCodec "The ID of this load." -- TODO(jackson)
+    <$> requiredFieldWith
+      "load_id"
+      loadIdCodec
+      "An ID for referencing the checked state produced by a load."
       .= loadReportId
-    <*> requiredField "path" "The file that was loaded." .= loadReportPath -- TODO(jackson)
-    <*> requiredFieldWith "goals" (listCodec goalCodec) "The file's goals." -- TODO(jackson)
+    <*> requiredField "path" "The path that was loaded." .= loadReportPath
+    <*> requiredFieldWith
+      "goals"
+      (listCodec goalCodec)
+      "The list of open goals in the file."
       .= loadReportGoals
     <*> requiredFieldWith
       "hidden_metavariables"
       (listCodec hiddenMetavariableCodec)
-      "The unsolved metavariables that are not goals." -- TODO(jackson)
+      "The unsolved metavariables that are not goals."
       .= loadReportHiddenMetavariables
-    <*> requiredFieldWith "warnings" (listCodec warningCodec) "The warnings." -- TODO(jackson)
+    <*> requiredFieldWith "warnings" (listCodec warningCodec) "A list of warnings."
       .= loadReportWarnings
     <*> requiredFieldWith
       "non_fatal_errors"
       (listCodec nonFatalErrorCodec)
-      "The errors that did not stop the load." -- TODO(jackson)
+      "A list of errors that did not prevent the load."
       .= loadReportNonFatalErrors
 
 loadIdCodec :: JSONCodec LoadId
@@ -300,13 +306,13 @@ snapshotRefusalCodec =
     ("source_unreadable", mapToEncoder message' message)
 
   message :: JSONObjectCodec Text
-  message = requiredField "message" "Why the file could not be read." -- TODO(jackson)
+  message = requiredField "message" "The reason the file could not be read."
 
 giveLoadIdHelp :: Text
 giveLoadIdHelp = "The load ID that `load` returned for the file."
 
 giveGoalHelp :: Text
-giveGoalHelp = "The number of the goal to fill, such as `0` for `?0`."
+giveGoalHelp = "The goal ID to fill, such as `0` for `?0`."
 
 giveExpressionHelp :: Text
 giveExpressionHelp = "The Agda expression to write into the goal."
@@ -370,17 +376,23 @@ instance HasCodec GiveResponse where
 
     refusal :: JSONObjectCodec SnapshotRefusal
     refusal =
-      requiredFieldWith "refusal" snapshotRefusalCodec "Why the load ID was refused." -- TODO(jackson)
+      requiredFieldWith
+        "refusal"
+        snapshotRefusalCodec
+        "The reason the load ID was refused."
     rejection :: JSONObjectCodec GiveRejection
     rejection =
       GiveRejection
-        <$> requiredFieldWith "goal" goalIdCodec "The goal of the rejected item." -- TODO(jackson)
+        <$> requiredFieldWith "goal" goalIdCodec "The goal of the rejected give item."
           .= giveRejectionGoalId
-        <*> requiredField "item_index" "The zero-based index of the rejected item." -- TODO(jackson)
+        <*> requiredField "item_index" "The zero-based index of the rejected give item."
           .= giveRejectionItemIndex
-        <*> requiredField "item_count" "How many items the request held." -- TODO(jackson)
+        <*> requiredField "item_count" "The number of give items the request contained."
           .= giveRejectionItemCount
-        <*> requiredFieldWith "reason" rejectionReason "Why the item was rejected." -- TODO(jackson)
+        <*> requiredFieldWith
+          "reason"
+          rejectionReason
+          "The reason the give item was rejected."
           .= giveRejectionReason
 
     rejectionReason :: JSONCodec GiveRejectionReason
@@ -421,35 +433,38 @@ instance HasCodec GiveResponse where
     failure :: JSONObjectCodec (Span, Error)
     failure =
       (,)
-        <$> requiredFieldWith "span" spanCodec "The goal the item was filling." -- TODO(jackson)
+        <$> requiredFieldWith "span" spanCodec "The goal of the give item."
           .= fst
-        <*> requiredFieldWith "error" (object "Error" errorCodec) "Agda's error." -- TODO(jackson)
+        <*> requiredFieldWith
+          "error"
+          (object "Error" errorCodec)
+          "The error preventing the give."
           .= snd
 
     message :: JSONObjectCodec Text
-    message = requiredField "message" "Why the file could not be written." -- TODO(jackson)
+    message = requiredField "message" "The reason the file could not be written."
     applied :: JSONObjectCodec ([GiveEdit], LoadResponse)
     applied =
       (,)
-        <$> requiredFieldWith "edits" (listCodec edit) "The edits written to the file." -- TODO(jackson)
+        <$> requiredFieldWith "edits" (listCodec edit) "The edits written to the file."
           .= fst
-        <*> requiredField "reload" "The load of the file after the edits." -- TODO(jackson)
+        <*> requiredField "reload" "The result of loading the file after the edits."
           .= snd
 
     edit :: JSONCodec GiveEdit
     edit =
       object "GiveEdit" $
         GiveEdit
-          <$> requiredFieldWith "goal" goalIdCodec "The goal that was filled." -- TODO(jackson)
+          <$> requiredFieldWith "goal" goalIdCodec "The goal that was filled."
             .= giveEditGoalId
-          <*> requiredFieldWith "span" spanCodec "The part of the file that was replaced." -- TODO(jackson)
+          <*> requiredFieldWith "span" spanCodec "The part of the file that was replaced."
             .= giveEditSpan
-          <*> requiredField "text" "The text that was written." -- TODO(jackson)
+          <*> requiredField "text" "The written text."
             .= giveEditText
           <*> requiredFieldWith
             "kind"
             editKind
-            "How the written text relates to the expression." -- TODO(jackson)
+            "Whether the expression was written verbatim, had parentheses added, or was computed by Agda."
             .= giveEditKind
 
     editKind :: JSONCodec GiveEditKind
@@ -470,16 +485,16 @@ goalCodec =
       <*> requiredFieldWith
         "context"
         (listCodec contextEntryCodec)
-        "The goal's context, outermost binding first." -- TODO(jackson)
+        "The goal's context, with the outermost bindings first."
         .= snd
  where
   goal :: JSONObjectCodec Goal
   goal =
     Goal
-      <$> requiredFieldWith "id" goalIdCodec "The goal's ID." .= goalId -- TODO(jackson)
-      <*> requiredFieldWith "span" spanCodec "Where the goal is in the file." -- TODO(jackson)
+      <$> requiredFieldWith "id" goalIdCodec "The goal's ID." .= goalId
+      <*> requiredFieldWith "span" spanCodec "The location of the goal in the file."
         .= goalSpan
-      <*> requiredFieldWith "shape" goalShapeCodec "What the goal asks for." -- TODO(jackson)
+      <*> requiredFieldWith "shape" goalShapeCodec "Whether the goal is a type or a sort."
         .= goalShape
 
 goalIdCodec :: JSONCodec GoalId
@@ -498,7 +513,7 @@ goalShapeCodec =
   encoder GoalSort = ("sort", pureCodec ())
 
   ofType :: JSONObjectCodec Text
-  ofType = requiredField "type" "The type a term given for the goal must have." -- TODO(jackson)
+  ofType = requiredField "type" "The required type of the goal."
 
 hiddenMetavariableCodec :: JSONCodec HiddenMetavariable
 hiddenMetavariableCodec =
@@ -506,23 +521,26 @@ hiddenMetavariableCodec =
     HiddenMetavariable
       <$> requiredField "name" "Agda's name for the metavariable."
         .= hiddenMetavariableName
-      <*> optionalFieldWith "span" spanCodec "Where the metavariable arose." -- TODO(jackson)
+      <*> optionalFieldWith
+        "span"
+        spanCodec
+        "The location of the metavariable in the file."
         .= hiddenMetavariableSpan
       <*> requiredFieldWith
         "shape"
         goalShapeCodec
-        "What the metavariable stands for." -- TODO(jackson)
+        "Whether the metavariable is a type or a sort."
         .= hiddenMetavariableShape
 
 contextEntryCodec :: JSONCodec ContextEntry
 contextEntryCodec =
   named "ContextEntry" . object "ContextEntry" $
     ContextEntry
-      <$> requiredField "original_name" "The name the binding was written with." -- TODO(jackson)
+      <$> requiredField "original_name" "The user's name for the binding."
         .= contextEntryOriginalName
       <*> requiredField
         "reified_name"
-        "The original name, or a fresh variant of it when it is shadowed."
+        "The user's original name for the binding, or a fresh variant of it when it is shadowed."
         .= contextEntryReifiedName
       <*> requiredField
         "original_in_scope"
@@ -533,11 +551,11 @@ contextEntryCodec =
         "Whether the reified name is in scope."
         .= contextEntryReifiedInScope
       <*> requiredField "type" "The binding's type." .= contextEntryType
-      <*> optionalField "let_value" "The binding's value, for a let binding." -- TODO(jackson)
+      <*> optionalField "let_value" "The value when this is a let binding."
         .= contextEntryLetValue
       <*> requiredField
         "is_instance"
-        "Whether instance search considers the binding." -- TODO(jackson)
+        "Whether instance search considers the binding."
         .= contextEntryIsInstance
       <*> optionalField "cohesion" "The binding's cohesion."
         .= contextEntryCohesion
@@ -552,12 +570,15 @@ errorCodec :: JSONObjectCodec Error
 errorCodec =
   Error
     <$> requiredField "message" "Agda's error message." .= errorMessage
-    <*> optionalFieldWith "location" locationCodec "Where the error is." -- TODO(jackson)
+    <*> optionalFieldWith
+      "location"
+      locationCodec
+      "The location of the error in the file."
       .= errorPathSpan
     <*> requiredFieldWith
       "warnings"
       (listCodec warningCodec)
-      "The warnings raised before the error." -- TODO(jackson)
+      "The warnings raised together with the error."
       .= errorWarnings
 
 warningCodec :: JSONCodec Warning
@@ -576,24 +597,27 @@ nonFatalErrorCodec =
 locatedMessageCodec :: JSONObjectCodec (Maybe (FilePath, Span), Text)
 locatedMessageCodec =
   (,)
-    <$> optionalFieldWith "location" locationCodec "Where the message is about." -- TODO(jackson)
+    <$> optionalFieldWith
+      "location"
+      locationCodec
+      "The location in the file the message is referencing."
       .= fst
-    <*> requiredField "message" "Agda's message." .= snd -- TODO(jackson)
+    <*> requiredField "message" "Agda's message." .= snd
 
 locationCodec :: JSONCodec (FilePath, Span)
 locationCodec =
   named "Location" . object "Location" $
     (,)
-      <$> requiredField "path" "The file." .= fst -- TODO(jackson)
-      <*> requiredFieldWith "span" spanCodec "The part of the file." .= snd -- TODO(jackson)
+      <$> requiredField "path" "The path." .= fst
+      <*> requiredFieldWith "span" spanCodec "The location in the file." .= snd
 
 spanCodec :: JSONCodec Span
 spanCodec =
   named "Span" . object "Span" $
     Span
-      <$> requiredFieldWith "start" positionCodec "The first position, inclusive." -- TODO(jackson)
+      <$> requiredFieldWith "start" positionCodec "The first position, inclusive."
         .= spanStart
-      <*> requiredFieldWith "end" positionCodec "The last position, exclusive." -- TODO(jackson)
+      <*> requiredFieldWith "end" positionCodec "The last position, exclusive."
         .= spanEnd
 
 positionCodec :: JSONCodec Position
@@ -708,12 +732,12 @@ renderGiveResponse (GiveResponseRejected rejection) =
     GiveRejectionReasonUnknownGoal ->
       [ indent
           "There is no such goal in this load. Check the goal IDs in the \
-          \result that issued the load ID." -- TODO(jackson)
+          \result that issued the load ID."
       ]
     GiveRejectionReasonRepeatedGoal ->
       [ indent
           "This goal appears earlier in the same request. Each goal may \
-          \appear at most once." -- TODO(jackson)
+          \appear at most one time."
       ]
     GiveRejectionReasonBlankExpression ->
       [indent "The expression is blank. Give an Agda expression to write."]

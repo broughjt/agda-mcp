@@ -348,7 +348,7 @@ invocationParser =
                         GiveInputStdin
                         ( long "stdin"
                             <> help
-                              "Read the goals to fill from standard input, as a JSON array of objects with a goal, an expression and an optional action." -- TODO(jackson)
+                              "Read the goals to fill from standard input, as a JSON array of objects with a goal, an expression, and an optional action."
                         )
                         <|> fmap
                           GiveInputItem
@@ -361,7 +361,7 @@ invocationParser =
                                 GiveItemActionRefine
                                 ( long "refine"
                                     <> help
-                                      "Refine the goal with the expression: apply it and leave new goals for its missing arguments."
+                                      "Replace the goal with an expression that has new holes for any missing arguments."
                                 )
                               <*> strArgument
                                 ( metavar "EXPRESSION"
@@ -382,12 +382,12 @@ invocationParser =
             (pure Stop)
           <> subcommand
             "schema"
-            "Print the JSON Schema of a subcommand's --json output." -- TODO(jackson)
+            "Print the JSON Schema for the --json output of a subcommand."
             Nothing
             ( Schema
                 <$> argument
                   (eitherReader parseSchemaSubject)
-                  (metavar "SUBCOMMAND" <> help "The subcommand whose output to describe.") -- TODO(jackson)
+                  (metavar "SUBCOMMAND" <> help "The subcommand whose output to describe.")
             )
       )
  where
@@ -421,7 +421,7 @@ invocationParser =
   jsonSwitch =
     switch $
       long "json"
-        <> help "Print the output as JSON" -- TODO(jackson)
+        <> help "Print the output as JSON"
 
 parseSchemaSubject :: String -> Either String SchemaSubject
 parseSchemaSubject "load" = Right SchemaLoad

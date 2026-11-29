@@ -100,8 +100,7 @@ parserInformation =
   info
     (helper <*> many (strArgument (metavar "AGDA-ARGUMENT...")))
     ( forwardOptions
-        <> progDesc
-          "Check out this sweet counter MCP server."
+        <> progDesc (Text.unpack instructions)
     )
 
 -- Startup
@@ -123,7 +122,7 @@ serverInfo =
 
 -- TODO (later):
 instructions :: Text
-instructions = "Check out this sweet counter MCP server."
+instructions = "Tools for using Agda interactively."
 
 handlers :: MVar Tools.ToolState -> McpServerHandlers
 handlers toolState = noHandlers {tools = Just (listTools, callTool)}
