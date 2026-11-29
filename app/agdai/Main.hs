@@ -296,13 +296,13 @@ parserInformation =
                       )
                       [
                         ( outcomeInt Success
-                        , "The request was answered, even if the answer is a failure, such as a load error or a rejected give." ::
+                        , "The response was received, regardless of the application-level outcome (e.g. load succeeded or load failed)." ::
                             Text
                         )
-                      , (outcomeInt NoDaemon, "`agdai status` found no daemon serving the project.")
+                      , (outcomeInt NoDaemon, "There is no daemon running for the project.")
                       ,
                         ( outcomeInt Usage
-                        , "The command line did not parse, or no daemon could be found, started or reached, or the daemon broke the protocol."
+                        , "The command line did not parse, or no daemon could be found, started, or reached, or the daemon broke the JSON-RPC protocol."
                         )
                       , (outcomeInt Refused, "The daemon refused the request with a JSON-RPC error.")
                       ]
@@ -413,7 +413,7 @@ invocationParser =
   jsonSwitch =
     switch $
       long "json"
-        <> help "print the output as JSON, described by `agdai schema VERB`" -- TODO(jackson)
+        <> help "Print the output as JSON" -- TODO(jackson)
 
 parseSchemaSubject :: String -> Either String SchemaSubject
 parseSchemaSubject "load" = Right SchemaLoad
