@@ -7,7 +7,7 @@ module AgdaMCP.Protocol.Server (
 
 import Autodocodec (parseJSONViaCodec, toJSONViaCodec)
 import Control.Concurrent (forkIOWithUnmask)
-import Control.Concurrent.Async (cancel, link, withAsync)
+import Control.Concurrent.Async (cancel, link, race, withAsync)
 import Control.Concurrent.STM (
   atomically,
   check,
@@ -123,10 +123,16 @@ serveConnection handler connection = do
           Success
             (RequestMessage (JSONRPCRequest version requestId methodName' parameters))
               | version == rPC_VERSION ->
-                  respond methodName' parameters
+                  -- If a client sends EOF before it has received the response,
+                  -- we cancel the handler so that a client that is interrupted
+                  -- can act as cancellation for that request.
+                  race (hIsEOF handle_) (respond methodName' parameters)
                     >>= either
-                      (send handle_ . JSONRPCError rPC_VERSION requestId)
-                      (send handle_ . JSONRPCResponse rPC_VERSION requestId)
+                      (const $ pure ())
+                      ( either
+                          (send handle_ . JSONRPCError rPC_VERSION requestId)
+                          (send handle_ . JSONRPCResponse rPC_VERSION requestId)
+                      )
           -- We ignore notifications
           Success (NotificationMessage _) -> pure ()
           _ ->
