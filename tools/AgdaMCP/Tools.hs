@@ -1,6 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | What each tool does, apart from any executable that offers it.
 module AgdaMCP.Tools (
   ToolState (..),
   Snapshot (..),
@@ -26,7 +25,7 @@ import Control.Monad.State.Strict (
   lift,
   modify',
  )
-import Data.Bifunctor (first)
+import Data.Bifunctor (bimap, first)
 import Data.Char (isSpace)
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (nonEmpty)
@@ -202,9 +201,9 @@ load (LoadRequest path arguments) = do
 give :: TimedRequest GiveRequest -> ToolM (TimedResponse GiveResponse)
 give (TimedRequest seconds (GiveRequest loadId items)) = do
   start <- liftIO getMonotonicTime
-  checked <- withTimeout (fromIntegral seconds) $ do
-    found <- checkedSnapshot loadId
-    case found of
+  giveResult <- withTimeout (fromIntegral seconds) $ do
+    snapshotResult <- checkedSnapshot loadId
+    case snapshotResult of
       Left refusal -> pure $ Left $ GiveResponseRefused refusal
       Right (snapshot, original) -> do
         -- The items run on a copy of the snapshot's state, which is discarded,
@@ -217,10 +216,8 @@ give (TimedRequest seconds (GiveRequest loadId items)) = do
                     *> traverse runItem indexedItems
               )
               (snapshotInteractionState snapshot)
-        pure $ case outcome of
-          Left rejection -> Left $ GiveResponseRejected rejection
-          Right edits -> Right (snapshot, original, edits)
-  case checked of
+        pure $ bimap GiveResponseRejected (snapshot,original,) outcome
+  case giveResult of
     Nothing -> pure $ TimedResponseTimedOut seconds
     Just (Left response) -> pure $ TimedResponseFinished response
     Just (Right (snapshot, original, edits)) -> do
@@ -306,8 +303,8 @@ give (TimedRequest seconds (GiveRequest loadId items)) = do
 
 goal :: GoalRequest -> ToolM GoalResponse
 goal (GoalRequest loadId goalId' normalization) = do
-  found <- checkedSnapshot loadId
-  case found of
+  snapshotResult <- checkedSnapshot loadId
+  case snapshotResult of
     Left refusal -> pure $ GoalResponseRefused refusal
     Right (snapshot, _) -> do
       response <-
@@ -324,8 +321,8 @@ goal (GoalRequest loadId goalId' normalization) = do
 
 check :: CheckRequest -> ToolM CheckResponse
 check (CheckRequest loadId goalId' normalization expression) = do
-  found <- checkedSnapshot loadId
-  case found of
+  snapshotResult <- checkedSnapshot loadId
+  case snapshotResult of
     Left refusal -> pure $ CheckResponseRefused refusal
     Right (snapshot, _)
       | Text.null $ Text.strip expression -> pure CheckResponseBlankExpression
@@ -345,8 +342,8 @@ check (CheckRequest loadId goalId' normalization expression) = do
 
 infer :: InferRequest -> ToolM InferResponse
 infer (InferRequest loadId goalId' normalization expression) = do
-  found <- checkedSnapshot loadId
-  case found of
+  snapshotResult <- checkedSnapshot loadId
+  case snapshotResult of
     Left refusal -> pure $ InferResponseRefused refusal
     Right (snapshot, _)
       | Text.null $ Text.strip expression -> pure InferResponseBlankExpression
@@ -474,7 +471,6 @@ checkedSnapshot loadId = do
         Left RefusalChanged -> Left SnapshotRefusalSourceChanged
         Right text -> Right (snapshot, text)
 
--- The command runs on a copy of the snapshot's state, which is discarded.
 runFromSnapshot :: Snapshot -> InteractionM (Either NoLoadedFile a) -> ToolM a
 runFromSnapshot snapshot action =
   liftIO $
