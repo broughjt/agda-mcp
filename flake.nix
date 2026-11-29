@@ -129,19 +129,12 @@
                   mkdir -p $out/bin
                   ${frontEnds.${name} agdaArguments}
                 '';
-            # Mirrors `agda.withPackages` by cooking up a libraries file listing
-            # the selected libraries and starting the server with
-            # `--library-file`. A function selects from this flake's
-            # `agdaPackages`, whose libraries are built with its Agda.
+            # Starts the server with `--library-file` specifying the selected
+            # libraries. Either takes a list, or a function of this flake's
+            # `agdaPackages`, whose libraries are built with the same Agda
+            # version.
             withPackages =
-              selection:
-              let
-                selected = if builtins.isList selection then selection else selection agdaPackages;
-                libraries = pkgs.writeText "libraries" (
-                  pkgs.lib.concatMapStringsSep "\n" (library: "${library}/${library.libraryFile}") selected
-                );
-              in
-              wrapped [ "--library-file=${libraries}" ];
+              selection: wrapped [ "--library-file=${agdaPackages.mkLibraryFile selection}" ];
           in
           wrapped [ ] // { inherit unwrapped withPackages; };
       in
