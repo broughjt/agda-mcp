@@ -153,12 +153,6 @@
 
         checks.${packageName} = unwrapped;
 
-        apps.default = {
-          type = "app";
-          program = "${frontEnd "agda-mcp"}/bin/agda-mcp";
-          meta.description = "Run agda-mcp";
-        };
-
         devShells.default = haskellPackages.shellFor {
           packages = _: [ unwrapped ];
 
