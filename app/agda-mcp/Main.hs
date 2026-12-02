@@ -14,6 +14,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import Data.Tuple (swap)
+import Data.Version (showVersion)
 import GHC.IO.Encoding (
   setFileSystemEncoding,
   setForeignEncoding,
@@ -49,6 +50,7 @@ import Options.Applicative (
   progDesc,
   strArgument,
  )
+import Paths_agda_mcp (version)
 import System.Exit (exitFailure)
 import System.IO (
   BufferMode (..),
@@ -130,7 +132,7 @@ serverInfo :: McpServerInfo
 serverInfo =
   McpServerInfo
     { serverName = "agda-mcp"
-    , serverVersion = "0.1.0.0"
+    , serverVersion = Text.pack $ showVersion version
     , serverInstructions = instructions
     }
 

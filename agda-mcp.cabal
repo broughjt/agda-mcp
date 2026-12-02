@@ -196,6 +196,10 @@ test-suite agda-mcp-test
 executable agda-mcp
   main-is: Main.hs
   hs-source-dirs: app/agda-mcp
+  other-modules:
+    Paths_agda_mcp
+  autogen-modules:
+    Paths_agda_mcp
   build-depends:
       aeson ^>= 2.2.5.1,
       agda-mcp:protocol-tools,
