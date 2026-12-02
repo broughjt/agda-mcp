@@ -226,6 +226,10 @@ executable agda-mcp
 executable agdai
   main-is: Main.hs
   hs-source-dirs: app/agdai
+  other-modules:
+    Paths_agda_mcp
+  autogen-modules:
+    Paths_agda_mcp
   build-depends:
       aeson ^>= 2.2.5.1,
       agda-mcp:protocol,
@@ -258,6 +262,10 @@ executable agdai
 executable agdai-daemon
   main-is: Main.hs
   hs-source-dirs: app/agdai-daemon
+  other-modules:
+    Paths_agda_mcp
+  autogen-modules:
+    Paths_agda_mcp
   build-depends:
       agda-mcp:protocol,
       agda-mcp:protocol-server,

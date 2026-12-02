@@ -40,6 +40,7 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import Data.Text.Lazy qualified as Text.Lazy
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import Data.Version (showVersion)
 import GHC.Foreign qualified
 import GHC.IO.Encoding (
   getFileSystemEncoding,
@@ -87,12 +88,14 @@ import Options.Applicative (
   progDesc,
   showDefault,
   showDefaultWith,
+  simpleVersioner,
   strArgument,
   subparser,
   switch,
   value,
  )
 import Options.Applicative.Help.Pretty qualified as Pretty
+import Paths_agda_mcp (version)
 import System.Directory (
   XdgDirectory (XdgCache),
   canonicalizePath,
@@ -285,12 +288,16 @@ runCommand (Invocation json command') =
         <$> withDaemon daemon (flip Client.caseSplit request)
     Status -> do
       daemon <- findProjectDaemon
-      status <-
-        StatusOutput (daemonRoot daemon) . fmap statusPid
-          <$> withRunningDaemon daemon (flip Client.status StatusRequest)
+      response <- withRunningDaemon daemon (flip Client.status StatusRequest)
+      let status =
+            StatusOutput
+              { statusOutputRoot = daemonRoot daemon
+              , statusOutputPid = statusPid <$> response
+              , statusOutputAgdaVersion = statusAgdaVersion <$> response
+              }
       pure
         ( render renderStatusOutput json status
-        , bool NoDaemon Success $ isJust $ statusOutputPid status
+        , bool NoDaemon Success $ isJust response
         )
     Stop -> do
       daemon <- findProjectDaemon
@@ -346,7 +353,10 @@ data GiveInput
 parserInformation :: ParserInfo Invocation
 parserInformation =
   info
-    (helper <*> invocationParser)
+    ( helper
+        <*> simpleVersioner ("agdai " <> showVersion version)
+        <*> invocationParser
+    )
     ( fullDesc
         <> header "agdai - use Agda interactively on the command line"
         <> footerDoc
@@ -666,6 +676,7 @@ outcomeHandle Refused = stderr
 data StatusOutput = StatusOutput
   { statusOutputRoot :: FilePath
   , statusOutputPid :: Maybe Int
+  , statusOutputAgdaVersion :: Maybe Text
   }
   deriving (Eq, Show)
 
@@ -680,8 +691,12 @@ instance HasCodec StatusOutput where
     object "StatusOutput" $
       StatusOutput
         <$> requiredField "root" "The project root." .= statusOutputRoot
-        <*> requiredField "pid" "The serving daemon's process ID, if any."
+        <*> requiredField "pid" "The serving daemon's process ID if the daemon was found."
           .= statusOutputPid
+        <*> requiredField
+          "agda_version"
+          "The serving daemon's Agda version if the daemon was found."
+          .= statusOutputAgdaVersion
 
 instance HasCodec StopOutput where
   codec =
@@ -696,18 +711,16 @@ render renderText =
   bool renderText (Text.Lazy.toStrict . encodeToLazyText . toJSONViaCodec)
 
 renderStatusOutput :: StatusOutput -> Text
-renderStatusOutput (StatusOutput root pid) =
-  maybe
-    (renderNoDaemon root)
-    ( \pid' ->
-        daemonName
-          <> " is serving "
-          <> Text.pack root
-          <> " (pid "
-          <> Text.pack (show pid')
-          <> ")"
-    )
-    pid
+renderStatusOutput (StatusOutput root (Just pid) (Just agdaVersion)) =
+  daemonName
+    <> " is serving "
+    <> Text.pack root
+    <> " (pid "
+    <> Text.pack (show pid)
+    <> ", Agda "
+    <> agdaVersion
+    <> ")"
+renderStatusOutput (StatusOutput root _ _) = renderNoDaemon root
 
 renderStopOutput :: StopOutput -> Text
 renderStopOutput (StopOutput root stopping)

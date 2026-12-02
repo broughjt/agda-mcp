@@ -180,6 +180,7 @@ data StatusRequest = StatusRequest
 data StatusResponse = StatusResponse
   { statusRoot :: FilePath
   , statusPid :: Int
+  , statusAgdaVersion :: Text
   }
   deriving (Eq, Show)
 
@@ -199,3 +200,5 @@ instance HasCodec StatusResponse where
         <$> requiredField "root" "The daemon's project root."
           .= statusRoot
         <*> requiredField "pid" "The daemon's process ID." .= statusPid
+        <*> requiredField "agda_version" "The daemon's Agda version."
+          .= statusAgdaVersion

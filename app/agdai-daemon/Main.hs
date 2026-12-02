@@ -36,6 +36,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import Data.Tuple (swap)
+import Data.Version (showVersion)
 import GHC.Clock (getMonotonicTime)
 import GHC.IO.Encoding (
   setFileSystemEncoding,
@@ -63,9 +64,11 @@ import Options.Applicative (
   many,
   metavar,
   progDesc,
+  simpleVersioner,
   strArgument,
   strOption,
  )
+import Paths_agda_mcp (version)
 import System.Directory (removeFile)
 import System.Exit (exitFailure)
 import System.IO (
@@ -126,6 +129,7 @@ handler daemon method request = case method of
       StatusResponse
         { statusRoot = daemonRoot daemon
         , statusPid = fromIntegral pid
+        , statusAgdaVersion = Tools.agdaVersion
         }
   Load -> runTool $ Tools.timed Tools.load request
   Give -> runTool $ Tools.give request
@@ -151,11 +155,18 @@ data Options = Options
 parserInformation :: ParserInfo Options
 parserInformation =
   info
-    (helper <*> optionsParser)
+    (helper <*> simpleVersioner versionText <*> optionsParser)
     ( forwardOptions
         <> progDesc
           "Serve Agda requests on the listening Unix socket given as stdin. This is started by agdai and not intended to be started by executing it manually."
     )
+ where
+  versionText =
+    "agdai-daemon "
+      <> showVersion version
+      <> " (Agda "
+      <> Text.unpack Tools.agdaVersion
+      <> ")"
 
 optionsParser :: Parser Options
 optionsParser =

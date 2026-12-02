@@ -13,6 +13,7 @@ module AgdaMCP.Tools (
   infer,
   compute,
   caseSplit,
+  agdaVersion,
 ) where
 
 import Control.Exception (Exception, throwIO)
@@ -40,6 +41,7 @@ import System.Timeout (timeout)
 import AgdaMCP.Interaction (
   InteractionM,
   InteractionState,
+  agdaVersion,
   newInteractionState,
  )
 import AgdaMCP.Interaction.Commands.Compute qualified as Interaction.Compute

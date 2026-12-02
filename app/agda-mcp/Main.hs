@@ -48,6 +48,7 @@ import Options.Applicative (
   many,
   metavar,
   progDesc,
+  simpleVersioner,
   strArgument,
  )
 import Paths_agda_mcp (version)
@@ -114,10 +115,20 @@ run agdaArguments = do
 parserInformation :: ParserInfo [String]
 parserInformation =
   info
-    (helper <*> many (strArgument (metavar "AGDA-ARGUMENT...")))
+    ( helper
+        <*> simpleVersioner versionText
+        <*> many (strArgument (metavar "AGDA-ARGUMENT..."))
+    )
     ( forwardOptions
         <> progDesc (Text.unpack instructions)
     )
+ where
+  versionText =
+    "agda-mcp "
+      <> showVersion version
+      <> " (Agda "
+      <> Text.unpack Tools.agdaVersion
+      <> ")"
 
 -- Startup
 
