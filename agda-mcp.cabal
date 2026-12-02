@@ -1,9 +1,9 @@
 cabal-version: 3.0
 name: agda-mcp
 version: 0.1.0.0
-synopsis: Interactive Agda commands CLI/MCP for coding agents
+synopsis: Interactive Agda commands for coding agents
 description:
-  An CLI / MCP that lets coding agents use Agda interactively.
+  A CLI/MCP that lets coding agents use Agda interactively.
 category: Development
 license: MIT
 license-file: LICENSE
