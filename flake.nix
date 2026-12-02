@@ -51,7 +51,7 @@
             # nixpkgs ships jsonrpc 0.2.0.0.
             jsonrpc = hackage self "jsonrpc" "0.2.1.0" "sha256-Yq7+ZGyazdN+KfJQIE8F4CZRQ87+f2iOJg2ma1+ZefE=" { };
             # nixpkgs ships mcp-server 0.1, but we need the 0.3 API.
-            mcp-server = hackage self "mcp-server" "0.3.0.1" "sha256-SFPX03m6UhuyQfnoxiiRSegZp7tkhZ0zeS/GGJtC1U4=" {
+            mcp-server = hackage self "mcp-server" "0.3.0.2" "sha256-cSMLff+KPdMXHBSx/Mq8jQDidJJ2jkrulQIMa2ZhGYI=" {
               # mcp-server needs crypton >= 1.1.4; nixpkgs ships 1.0.6.
               crypton = hackage self "crypton" "2.2.6" "sha256-Ll/UXRpvON64iincSgzFkcIA9CK9EeAygcjveYTlVoU=" { };
             };
