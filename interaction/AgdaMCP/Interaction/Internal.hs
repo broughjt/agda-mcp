@@ -1,3 +1,5 @@
+{-# LANGUAGE CPP #-}
+
 module AgdaMCP.Interaction.Internal (
   InteractionState (..),
   InteractionM,
@@ -22,7 +24,6 @@ import Agda.Interaction.Options (
  )
 import Agda.Setup (setup)
 import Agda.TypeChecking.Monad (
-  PersistentTCState (..),
   TCErr (..),
   TCState (..),
   initEnv,
@@ -30,7 +31,10 @@ import Agda.TypeChecking.Monad (
   runTCM,
   setInteractionOutputCallback,
  )
+#if MIN_VERSION_Agda(2,9,0)
+import Agda.TypeChecking.Monad (PersistentTCState (..))
 import Agda.Utils.Atomic (newAtomic, readAtomic)
+#endif
 import Agda.Utils.Hash (Hash)
 import Control.Concurrent.STM (newTChanIO, newTVarIO)
 import Control.Monad.Error.Class (catchError, throwError)
@@ -103,18 +107,24 @@ runCommandM action =
   -- The tricky part is that @TCM@ is actually not a state monad, but instead
   -- uses an @IORef TCState@. The @runTCM@ form creates a new @IORef@ in each
   -- call so that we can treat the state as a value outside that scope.
-  --
-  -- Since Agda 2.9.0 the session state is a mutable variable shared by every
-  -- copy of a @TCState@, so each command runs on a fresh copy of it, keeping
-  -- the state it ran from unchanged.
   StateT $ \(InteractionState tcState commandState) -> do
-    let persistent = stPersistentState tcState
-    session <- newAtomic =<< readAtomic (stPersistentSession persistent)
-    let tcState0 =
-          tcState {stPersistentState = persistent {stPersistentSession = session}}
+    tcState0 <- copySession tcState
     ((result, commandState'), tcState') <-
       runTCM initEnv tcState0 $ Lazy.runStateT action commandState
     pure (result, InteractionState tcState' commandState')
+
+-- Since Agda 2.9.0 the session state is a mutable variable shared by every copy
+-- of a @TCState@, so each command runs on a fresh copy of it, keeping the state
+-- it ran from unchanged.
+copySession :: TCState -> IO TCState
+#if MIN_VERSION_Agda(2,9,0)
+copySession tcState = do
+  let persistent = stPersistentState tcState
+  session <- newAtomic =<< readAtomic (stPersistentSession persistent)
+  pure tcState {stPersistentState = persistent {stPersistentSession = session}}
+#else
+copySession = pure
+#endif
 
 -- During @runInteraction@, the file path passed in the request is checked
 -- against the current file (@theCurrentFile@). If they disagree or there is no

@@ -803,8 +803,12 @@ inferCheckTests warm =
               >>= liftIO . expectGoalFailure "check"
           liftIO $
             assertBool
-              ("check: expected \"UnequalTypes\" within " <> show (errorMessage e))
-              ("UnequalTypes" `Text.isInfixOf` errorMessage e)
+              ( "check: expected "
+                  <> show Corpus.typeMismatch
+                  <> " within "
+                  <> show (errorMessage e)
+              )
+              (Corpus.typeMismatch `Text.isInfixOf` errorMessage e)
     , testCase "an unannotated lambda infers a type over fresh metavariables" $
         withFixtureSession warm "test/fixtures/InferCheck.agda" $ \path -> do
           void $
@@ -1081,10 +1085,12 @@ giveFamilyTests warm =
               >>= liftIO . expectGiveFailure "ill-typed give"
           liftIO $
             assertBool
-              ( "ill-typed give: expected \"UnequalTypes\" within "
+              ( "ill-typed give: expected "
+                  <> show Corpus.typeMismatch
+                  <> " within "
                   <> show (errorMessage e)
               )
-              ("UnequalTypes" `Text.isInfixOf` errorMessage e)
+              (Corpus.typeMismatch `Text.isInfixOf` errorMessage e)
 
           retried <-
             give
@@ -1117,10 +1123,12 @@ giveTests warm =
               >>= liftIO . expectGiveFailure "ill-typed"
           liftIO $
             assertBool
-              ( "ill-typed: expected \"UnequalTypes\" within "
+              ( "ill-typed: expected "
+                  <> show Corpus.typeMismatch
+                  <> " within "
                   <> show (errorMessage illTyped)
               )
-              ("UnequalTypes" `Text.isInfixOf` errorMessage illTyped)
+              (Corpus.typeMismatch `Text.isInfixOf` errorMessage illTyped)
 
           outOfScope <-
             give

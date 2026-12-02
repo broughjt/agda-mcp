@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 -- Payloads observed from the fixtures rather than invented. `Test.Interaction`
@@ -9,6 +10,7 @@ module Test.Corpus (
   normalizeNonFatalError,
   normalizeError,
   unreachableClauseWarnings,
+  typeMismatch,
   typeError,
   caseSplitError,
   warningThenError,
@@ -97,19 +99,26 @@ unreachableClauseWarnings =
       )
   ]
 
+-- Agda errors that differ between 2.8.0 and 2.9.0
+typeMismatch :: Text
+setIsNotNat :: [Text]
+#if MIN_VERSION_Agda(2,9,0)
+typeMismatch = "UnequalTypes"
+setIsNotNat = ["The type", "  Set", "is not a subtype of", "  ℕ"]
+#else
+typeMismatch = "UnequalTerms"
+setIsNotNat = ["Set !=< ℕ"]
+#endif
+
 -- TypeError.agda
 typeError :: Error
 typeError =
   Error
     { errorMessage =
-        message
-          [ "/fixture/TypeError.agda:6.9-10: error: [UnequalTypes]"
-          , "The type"
-          , "  Set"
-          , "is not a subtype of"
-          , "  ℕ"
-          , "when checking that the expression ℕ has type ℕ"
-          ]
+        message $
+          ["/fixture/TypeError.agda:6.9-10: error: [" <> typeMismatch <> "]"]
+            <> setIsNotNat
+            <> ["when checking that the expression ℕ has type ℕ"]
     , errorPathSpan =
         Just
           ( fixtureFile "TypeError.agda"
@@ -141,14 +150,10 @@ warningThenError :: Error
 warningThenError =
   Error
     { errorMessage =
-        message
-          [ "/fixture/WarningThenError.agda:11.9-10: error: [UnequalTypes]"
-          , "The type"
-          , "  Set"
-          , "is not a subtype of"
-          , "  ℕ"
-          , "when checking that the expression ℕ has type ℕ"
-          ]
+        message $
+          ["/fixture/WarningThenError.agda:11.9-10: error: [" <> typeMismatch <> "]"]
+            <> setIsNotNat
+            <> ["when checking that the expression ℕ has type ℕ"]
     , errorPathSpan =
         Just
           ( fixtureFile "WarningThenError.agda"
