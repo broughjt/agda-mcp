@@ -7,16 +7,21 @@ module AgdaMCP.Protocol.Tools (
   goalTool,
   checkTool,
   inferTool,
+  computeTool,
   caseSplitTool,
   loadPathHelp,
   loadArgumentsHelp,
   loadIdHelp,
   goalHelp,
+  scopeHelp,
   giveExpressionHelp,
   checkExpressionHelp,
   inferExpressionHelp,
+  computeExpressionHelp,
   normalizationHelp,
   defaultNormalization,
+  computeModeHelp,
+  defaultComputeMode,
   timeoutHelp,
   defaultTimeout,
   TimedRequest (..),
@@ -41,6 +46,8 @@ module AgdaMCP.Protocol.Tools (
   InferRequest (..),
   InferResponse (..),
   InferReport (..),
+  ComputeRequest (..),
+  ComputeResponse (..),
   CaseSplitRequest (..),
   CaseSplitResponse (..),
   CaseSplitRejection (..),
@@ -56,9 +63,12 @@ module AgdaMCP.Protocol.Tools (
   renderGoalResponse,
   renderCheckResponse,
   renderInferResponse,
+  renderComputeResponse,
   renderCaseSplitResponse,
   renderNormalization,
   parseNormalization,
+  renderComputeMode,
+  parseComputeMode,
   renderSpan,
   renderShape,
   renderContextEntry,
@@ -110,6 +120,7 @@ import Numeric.Natural (Natural)
 import Text.Printf (printf)
 
 import AgdaMCP.Model (
+  ComputeMode (..),
   ContextEntry (..),
   Error (..),
   Goal (..),
@@ -257,7 +268,8 @@ data CheckResponse
 
 data InferRequest = InferRequest
   { inferRequestLoadId :: LoadId
-  , inferRequestGoalId :: GoalId
+  , inferRequestGoalId :: Maybe GoalId
+  -- ^ @Nothing@ is the top level of the file.
   , inferRequestNormalization :: Normalization
   , inferRequestExpression :: Text
   }
@@ -267,8 +279,8 @@ data InferResponse
   = InferResponseRefused SnapshotRefusal
   | InferResponseUnknownGoal GoalId
   | InferResponseBlankExpression
-  | InferResponseError GoalId Error
-  | InferResponseOk GoalId InferReport
+  | InferResponseError (Maybe GoalId) Error
+  | InferResponseOk (Maybe GoalId) InferReport
   deriving (Eq, Show)
 
 data InferReport = InferReport
@@ -276,6 +288,23 @@ data InferReport = InferReport
   , inferReportHave :: Have
   , inferReportGoalBoundary :: [Text]
   }
+  deriving (Eq, Show)
+
+data ComputeRequest = ComputeRequest
+  { computeRequestLoadId :: LoadId
+  , computeRequestGoalId :: Maybe GoalId
+  -- ^ @Nothing@ is the top level of the file.
+  , computeRequestMode :: ComputeMode
+  , computeRequestExpression :: Text
+  }
+  deriving (Eq, Show)
+
+data ComputeResponse
+  = ComputeResponseRefused SnapshotRefusal
+  | ComputeResponseUnknownGoal GoalId
+  | ComputeResponseBlankExpression
+  | ComputeResponseError (Maybe GoalId) Error
+  | ComputeResponseOk (Maybe GoalId) ComputeMode Text
   deriving (Eq, Show)
 
 data CaseSplitRequest = CaseSplitRequest
@@ -370,10 +399,21 @@ inferTool :: Tool (TimedRequest InferRequest) (TimedResponse InferResponse)
 inferTool =
   Tool
     { toolName = "infer"
-    , toolSummary = "Infer the type of an expression at a goal."
+    , toolSummary = "Infer the type of an expression."
     , toolDescription =
-        "Infer the type of an expression in the scope of an open goal. Nothing is modified. Types are rendered at the requested normalization."
+        "Infer the type of an expression, either in the scope of an open goal or, when no goal is given, at the top level of the file. Nothing is modified. Types are rendered at the requested normalization."
     , toolRender = renderTimedResponse renderInferResponse
+    }
+
+computeTool ::
+  Tool (TimedRequest ComputeRequest) (TimedResponse ComputeResponse)
+computeTool =
+  Tool
+    { toolName = "compute"
+    , toolSummary = "Compute the normal form of an expression."
+    , toolDescription =
+        "Compute the normal form of an expression, either in the scope of an open goal or, when no goal is given, at the top level of the file. Nothing is modified."
+    , toolRender = renderTimedResponse renderComputeResponse
     }
 
 caseSplitTool ::
@@ -539,6 +579,10 @@ loadIdHelp = "The load ID returned for the file."
 
 goalHelp :: Text
 goalHelp = "The goal ID, such as `0` for `?0`."
+
+scopeHelp :: Text
+scopeHelp =
+  "With a goal, such as `0` or `?0`, the scope in which to read the expression. Without a goal, the expression is read at the top level of the file."
 
 giveExpressionHelp :: Text
 giveExpressionHelp = "The Agda expression to write into the goal."
@@ -717,17 +761,36 @@ normalizations :: NonEmpty Normalization
 normalizations = AsIs :| [Instantiated, HeadNormal, Simplified, Normalized]
 
 parseNormalization :: Text -> Either String Normalization
-parseNormalization text =
+parseNormalization = parseOneOf renderNormalization normalizations
+
+computeModeHelp :: Text
+computeModeHelp =
+  "The degree to which to compute the expression. Defaults to `normal`, which computes the normal form. The `head` option stops at weak head normal form, while `ignore_abstract` computes the normal form and also unfolds abstract and non-terminating definitions."
+
+defaultComputeMode :: ComputeMode
+defaultComputeMode = DefaultCompute
+
+computeModeCodec :: JSONCodec ComputeMode
+computeModeCodec =
+  stringConstCodec $ fmap (\mode -> (mode, renderComputeMode mode)) computeModes
+
+computeModes :: NonEmpty ComputeMode
+computeModes = DefaultCompute :| [HeadCompute, IgnoreAbstract]
+
+parseComputeMode :: Text -> Either String ComputeMode
+parseComputeMode = parseOneOf renderComputeMode computeModes
+
+parseOneOf :: (a -> Text) -> NonEmpty a -> Text -> Either String a
+parseOneOf render choices text =
   maybe
     ( Left $
         "expected one of "
-          <> Text.unpack
-            (Text.intercalate ", " . map renderNormalization $ toList normalizations)
+          <> Text.unpack (Text.intercalate ", " . map render $ toList choices)
           <> ", but got "
           <> show text
     )
     Right
-    $ find ((== text) . renderNormalization) normalizations
+    $ find ((== text) . render) choices
 
 unknownGoalCodec :: JSONObjectCodec GoalId
 unknownGoalCodec =
@@ -825,6 +888,16 @@ goalErrorCodec =
       .= fst
     <*> errorCodec .= snd
 
+scopeCodec :: JSONObjectCodec (Maybe GoalId)
+scopeCodec =
+  optionalFieldWith
+    "goal"
+    goalIdCodec
+    "The goal in whose scope the expression was read. Absent at the top level."
+
+scopeErrorCodec :: JSONObjectCodec (Maybe GoalId, Error)
+scopeErrorCodec = (,) <$> scopeCodec .= fst <*> errorCodec .= snd
+
 instance HasObjectCodec CheckRequest where
   objectCodec =
     CheckRequest
@@ -894,7 +967,7 @@ instance HasObjectCodec InferRequest where
     InferRequest
       <$> requiredFieldWith "load_id" loadIdCodec loadIdHelp
         .= inferRequestLoadId
-      <*> requiredFieldWith "goal" goalIdCodec goalHelp .= inferRequestGoalId
+      <*> optionalFieldWith "goal" goalIdCodec scopeHelp .= inferRequestGoalId
       <*> optionalFieldWithOmittedDefaultWith
         "normalization"
         normalizationCodec
@@ -926,7 +999,10 @@ instance HasCodec InferResponse where
             )
           ,
             ( "error"
-            , ("InferResponseError", mapToDecoder (uncurry InferResponseError) goalErrorCodec)
+            ,
+              ( "InferResponseError"
+              , mapToDecoder (uncurry InferResponseError) scopeErrorCodec
+              )
             )
           , ("ok", ("InferResponseOk", mapToDecoder (uncurry InferResponseOk) ok))
           ]
@@ -936,19 +1012,12 @@ instance HasCodec InferResponse where
       ("unknown_goal", mapToEncoder unknownId unknownGoalCodec)
     encoder InferResponseBlankExpression = ("blank_expression", pureCodec ())
     encoder (InferResponseError goalId' failure) =
-      ("error", mapToEncoder (goalId', failure) goalErrorCodec)
+      ("error", mapToEncoder (goalId', failure) scopeErrorCodec)
     encoder (InferResponseOk goalId' report) =
       ("ok", mapToEncoder (goalId', report) ok)
 
-    ok :: JSONObjectCodec (GoalId, InferReport)
-    ok =
-      (,)
-        <$> requiredFieldWith
-          "goal"
-          goalIdCodec
-          "The goal in whose scope the type was inferred."
-          .= fst
-        <*> inferReport .= snd
+    ok :: JSONObjectCodec (Maybe GoalId, InferReport)
+    ok = (,) <$> scopeCodec .= fst <*> inferReport .= snd
 
     inferReport :: JSONObjectCodec InferReport
     inferReport =
@@ -958,7 +1027,7 @@ instance HasCodec InferResponse where
         <*> have .= inferReportHave
         <*> requiredField
           "goal_boundary"
-          "The faces of the goal's cubical boundary, empty when there is none."
+          "The faces of the goal's cubical boundary, empty when there is none or at the top level."
           .= inferReportGoalBoundary
 
     have :: JSONObjectCodec Have
@@ -972,6 +1041,84 @@ instance HasCodec InferResponse where
           "boundary"
           "The faces of the expression's cubical boundary, empty when there is none."
           .= haveBoundary
+
+computeExpressionHelp :: Text
+computeExpressionHelp = "The Agda expression to compute."
+
+instance HasObjectCodec ComputeRequest where
+  objectCodec =
+    ComputeRequest
+      <$> requiredFieldWith "load_id" loadIdCodec loadIdHelp
+        .= computeRequestLoadId
+      <*> optionalFieldWith "goal" goalIdCodec scopeHelp
+        .= computeRequestGoalId
+      <*> optionalFieldWithOmittedDefaultWith
+        "mode"
+        computeModeCodec
+        defaultComputeMode
+        computeModeHelp
+        .= computeRequestMode
+      <*> requiredField "expression" computeExpressionHelp
+        .= computeRequestExpression
+
+instance HasCodec ComputeResponse where
+  codec =
+    object "ComputeResponse" $
+      discriminatedUnionCodec "kind" encoder $
+        HashMap.fromList
+          [
+            ( "refused"
+            , ("ComputeResponseRefused", mapToDecoder ComputeResponseRefused refusalCodec)
+            )
+          ,
+            ( "unknown_goal"
+            ,
+              ( "ComputeResponseUnknownGoal"
+              , mapToDecoder ComputeResponseUnknownGoal unknownGoalCodec
+              )
+            )
+          ,
+            ( "blank_expression"
+            , ("ComputeResponseBlankExpression", pureCodec ComputeResponseBlankExpression)
+            )
+          ,
+            ( "error"
+            ,
+              ( "ComputeResponseError"
+              , mapToDecoder (uncurry ComputeResponseError) scopeErrorCodec
+              )
+            )
+          ,
+            ( "ok"
+            ,
+              ( "ComputeResponseOk"
+              , mapToDecoder
+                  (\(goalId', mode, value) -> ComputeResponseOk goalId' mode value)
+                  ok
+              )
+            )
+          ]
+   where
+    encoder (ComputeResponseRefused refusal) = ("refused", mapToEncoder refusal refusalCodec)
+    encoder (ComputeResponseUnknownGoal unknownId) =
+      ("unknown_goal", mapToEncoder unknownId unknownGoalCodec)
+    encoder ComputeResponseBlankExpression = ("blank_expression", pureCodec ())
+    encoder (ComputeResponseError goalId' failure) =
+      ("error", mapToEncoder (goalId', failure) scopeErrorCodec)
+    encoder (ComputeResponseOk goalId' mode value) =
+      ("ok", mapToEncoder (goalId', mode, value) ok)
+
+    ok :: JSONObjectCodec (Maybe GoalId, ComputeMode, Text)
+    ok =
+      (,,)
+        <$> scopeCodec .= (\(goalId', _, _) -> goalId')
+        <*> requiredFieldWith
+          "mode"
+          computeModeCodec
+          "The degree to which the expression was computed."
+          .= (\(_, mode, _) -> mode)
+        <*> requiredField "value" "The computed expression."
+          .= (\(_, _, value) -> value)
 
 instance HasObjectCodec CaseSplitRequest where
   objectCodec =
@@ -1418,6 +1565,11 @@ renderNormalization HeadNormal = "headnormal"
 renderNormalization Simplified = "simplified"
 renderNormalization Normalized = "normalized"
 
+renderComputeMode :: ComputeMode -> Text
+renderComputeMode DefaultCompute = "normal"
+renderComputeMode HeadCompute = "head"
+renderComputeMode IgnoreAbstract = "ignore_abstract"
+
 renderGoalResponse :: GoalResponse -> Text
 renderGoalResponse (GoalResponseRefused refusal) = renderSnapshotRefusal refusal
 renderGoalResponse (GoalResponseUnknownGoal unknownId) = renderUnknownGoal unknownId
@@ -1459,24 +1611,41 @@ renderInferResponse InferResponseBlankExpression =
 renderInferResponse (InferResponseError goalId' failure) =
   renderAgdaError
     ( "Could not infer the type of the expression at "
-        <> renderGoalId goalId'
+        <> renderScope goalId'
         <> ":"
     )
     failure
 renderInferResponse (InferResponseOk goalId' report) =
   blocks $
     section
-      ("Have at " <> renderGoalId goalId' <> ":")
+      ("Have at " <> renderScope goalId' <> ":")
       [ indent (inferReportExpression report)
           <> "\n"
           <> indent (indent $ ": " <> haveType (inferReportHave report))
       ]
       <> section
-        ("Boundary expected by " <> renderGoalId goalId' <> ":")
+        ("Boundary expected by " <> renderScope goalId' <> ":")
         (map indent $ inferReportGoalBoundary report)
       <> section
         "Boundary of the expression:"
         (map indent . haveBoundary $ inferReportHave report)
+
+renderComputeResponse :: ComputeResponse -> Text
+renderComputeResponse (ComputeResponseRefused refusal) = renderSnapshotRefusal refusal
+renderComputeResponse (ComputeResponseUnknownGoal unknownId) = renderUnknownGoal unknownId
+renderComputeResponse ComputeResponseBlankExpression =
+  "The expression is blank. Give an Agda expression to compute."
+renderComputeResponse (ComputeResponseError goalId' failure) =
+  renderAgdaError
+    ("Could not compute the expression at " <> renderScope goalId' <> ":")
+    failure
+renderComputeResponse (ComputeResponseOk goalId' mode value) =
+  form <> " at " <> renderScope goalId' <> ":\n" <> indent value
+ where
+  -- See @Info_NormalForm@ (EmacsTop.hs)
+  form
+    | mode == HeadCompute = "Head normal form"
+    | otherwise = "Normal form"
 
 renderWriteFailed :: Text -> Text
 renderWriteFailed message =
@@ -1607,6 +1776,9 @@ renderWarning (Warning (_, message)) =
 
 renderGoalId :: GoalId -> Text
 renderGoalId (GoalId n) = "?" <> Text.pack (show n)
+
+renderScope :: Maybe GoalId -> Text
+renderScope = maybe "the top level" renderGoalId
 
 parseGoalId :: Text -> Either String GoalId
 parseGoalId text =

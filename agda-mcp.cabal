@@ -41,12 +41,15 @@ library interaction
   hs-source-dirs: interaction
   exposed-modules:
     AgdaMCP.Interaction
+    AgdaMCP.Interaction.Commands.Compute
+    AgdaMCP.Interaction.Commands.ComputeToplevel
     AgdaMCP.Interaction.Commands.Context
     AgdaMCP.Interaction.Commands.ElaborateGive
     AgdaMCP.Interaction.Commands.Give
     AgdaMCP.Interaction.Commands.Goal
     AgdaMCP.Interaction.Commands.GoalCheck
     AgdaMCP.Interaction.Commands.GoalInfer
+    AgdaMCP.Interaction.Commands.InferToplevel
     AgdaMCP.Interaction.Commands.Intro
     AgdaMCP.Interaction.Commands.Load
     AgdaMCP.Interaction.Commands.MakeCase

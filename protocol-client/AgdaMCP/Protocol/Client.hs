@@ -11,6 +11,7 @@ module AgdaMCP.Protocol.Client (
   goal,
   check,
   infer,
+  compute,
   caseSplit,
 ) where
 
@@ -45,6 +46,8 @@ import AgdaMCP.Protocol (
   CaseSplitResponse,
   CheckRequest,
   CheckResponse,
+  ComputeRequest,
+  ComputeResponse,
   GiveRequest,
   GiveResponse,
   GoalRequest,
@@ -109,6 +112,10 @@ check connection = call connection Check
 infer ::
   Handle -> TimedRequest InferRequest -> IO (TimedResponse InferResponse)
 infer connection = call connection Infer
+
+compute ::
+  Handle -> TimedRequest ComputeRequest -> IO (TimedResponse ComputeResponse)
+compute connection = call connection Compute
 
 caseSplit ::
   Handle ->

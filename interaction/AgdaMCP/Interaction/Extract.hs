@@ -2,6 +2,7 @@ module AgdaMCP.Interaction.Extract (
   toInteractionId,
   fromInteractionId,
   toRewrite,
+  toComputeMode,
   toGiveAction,
   classifyInteractionError,
   extractError,
@@ -125,6 +126,11 @@ toRewrite Model.Instantiated = Agda.Instantiated
 toRewrite Model.HeadNormal = Agda.HeadNormal
 toRewrite Model.Simplified = Agda.Simplified
 toRewrite Model.Normalized = Agda.Normalised
+
+toComputeMode :: Model.ComputeMode -> Agda.ComputeMode
+toComputeMode Model.DefaultCompute = Agda.DefaultCompute
+toComputeMode Model.HeadCompute = Agda.HeadCompute
+toComputeMode Model.IgnoreAbstract = Agda.IgnoreAbstract
 
 -- Give
 

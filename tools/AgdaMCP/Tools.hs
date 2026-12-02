@@ -11,6 +11,7 @@ module AgdaMCP.Tools (
   goal,
   check,
   infer,
+  compute,
   caseSplit,
 ) where
 
@@ -41,11 +42,14 @@ import AgdaMCP.Interaction (
   InteractionState,
   newInteractionState,
  )
+import AgdaMCP.Interaction.Commands.Compute qualified as Interaction.Compute
+import AgdaMCP.Interaction.Commands.ComputeToplevel qualified as Interaction.ComputeToplevel
 import AgdaMCP.Interaction.Commands.Context qualified as Context
 import AgdaMCP.Interaction.Commands.Give qualified as Interaction.Give
 import AgdaMCP.Interaction.Commands.Goal qualified as Interaction.Goal
 import AgdaMCP.Interaction.Commands.GoalCheck qualified as Interaction.GoalCheck
 import AgdaMCP.Interaction.Commands.GoalInfer qualified as Interaction.GoalInfer
+import AgdaMCP.Interaction.Commands.InferToplevel qualified as Interaction.InferToplevel
 import AgdaMCP.Interaction.Commands.Load qualified as Interaction.Load
 import AgdaMCP.Interaction.Commands.MakeCase (
   MakeCaseError (..),
@@ -62,6 +66,7 @@ import AgdaMCP.Model (
   GoalError (..),
   GoalId,
   GoalReport (..),
+  Have (..),
   MetasReport (..),
   NoLoadedFile (..),
   Normalization (..),
@@ -77,6 +82,8 @@ import AgdaMCP.Protocol.Tools (
   CheckRequest (..),
   CheckResponse (..),
   ClauseLayout (..),
+  ComputeRequest (..),
+  ComputeResponse (..),
   GiveEdit (..),
   GiveEditKind (..),
   GiveItem (..),
@@ -347,25 +354,66 @@ infer (InferRequest loadId goalId' normalization expression) = do
     Left refusal -> pure $ InferResponseRefused refusal
     Right (snapshot, _)
       | Text.null $ Text.strip expression -> pure InferResponseBlankExpression
-      | otherwise -> do
-          response <-
-            runFromSnapshot snapshot $
-              Interaction.GoalInfer.goalInfer
+      | otherwise -> runFromSnapshot snapshot $ case goalId' of
+          Nothing ->
+            fmap
+              ( either
+                  (InferResponseError Nothing)
+                  (\type' -> InferResponseOk Nothing $ InferReport expression (Have type' []) [])
+              )
+              <$> Interaction.InferToplevel.inferToplevel
+                Interaction.InferToplevel.Request
+                  { Interaction.InferToplevel.requestNormalization = normalization
+                  , Interaction.InferToplevel.requestExpression = expression
+                  }
+          Just goalId'' ->
+            fmap atGoal
+              <$> Interaction.GoalInfer.goalInfer
                 Interaction.GoalInfer.Request
                   { Interaction.GoalInfer.requestNormalization = normalization
-                  , Interaction.GoalInfer.requestGoalId = goalId'
+                  , Interaction.GoalInfer.requestGoalId = goalId''
                   , Interaction.GoalInfer.requestExpression = expression
                   }
-          pure $ case response of
-            Left (GoalUnknownId unknownId) -> InferResponseUnknownGoal unknownId
-            Left (GoalFailed failure) -> InferResponseError goalId' failure
-            Right (report, have) ->
-              InferResponseOk goalId' $
-                InferReport
-                  { inferReportExpression = expression
-                  , inferReportHave = have
-                  , inferReportGoalBoundary = goalReportBoundary report
+ where
+  atGoal :: Interaction.GoalInfer.Response -> InferResponse
+  atGoal (Left (GoalUnknownId unknownId)) = InferResponseUnknownGoal unknownId
+  atGoal (Left (GoalFailed failure)) = InferResponseError goalId' failure
+  atGoal (Right (report, have)) =
+    InferResponseOk goalId' $
+      InferReport
+        { inferReportExpression = expression
+        , inferReportHave = have
+        , inferReportGoalBoundary = goalReportBoundary report
+        }
+
+compute :: ComputeRequest -> ToolM ComputeResponse
+compute (ComputeRequest loadId goalId' mode expression) = do
+  snapshotResult <- checkedSnapshot loadId
+  case snapshotResult of
+    Left refusal -> pure $ ComputeResponseRefused refusal
+    Right (snapshot, _)
+      | Text.null $ Text.strip expression -> pure ComputeResponseBlankExpression
+      | otherwise -> runFromSnapshot snapshot $ case goalId' of
+          Nothing ->
+            fmap (either (ComputeResponseError Nothing) (ComputeResponseOk Nothing mode))
+              <$> Interaction.ComputeToplevel.computeToplevel
+                Interaction.ComputeToplevel.Request
+                  { Interaction.ComputeToplevel.requestMode = mode
+                  , Interaction.ComputeToplevel.requestExpression = expression
                   }
+          Just goalId'' ->
+            fmap atGoal
+              <$> Interaction.Compute.compute
+                Interaction.Compute.Request
+                  { Interaction.Compute.requestMode = mode
+                  , Interaction.Compute.requestGoalId = goalId''
+                  , Interaction.Compute.requestExpression = expression
+                  }
+ where
+  atGoal :: Interaction.Compute.Response -> ComputeResponse
+  atGoal (Left (GoalUnknownId unknownId)) = ComputeResponseUnknownGoal unknownId
+  atGoal (Left (GoalFailed failure)) = ComputeResponseError goalId' failure
+  atGoal (Right value) = ComputeResponseOk goalId' mode value
 
 caseSplit ::
   TimedRequest CaseSplitRequest -> ToolM (TimedResponse CaseSplitResponse)

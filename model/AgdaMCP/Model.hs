@@ -10,6 +10,7 @@ module AgdaMCP.Model (
   ContextEntry (..),
   GoalReport (..),
   Normalization (..),
+  ComputeMode (..),
   Have (..),
   -- Give family
   GiveAction (..),
@@ -197,6 +198,17 @@ data Normalization
   | Simplified
   | Normalized
   deriving (Eq, Ord, Show, Enum, Bounded)
+
+{- | The mode with which to compute a term (Agda's @ComputeMode@). The
+@UseShowInstance@ is left out here because it just takes the input and
+textually wraps it in @"show (" ++ s ++ ")", and it is probably better to
+just let agents do that explicitly when they want it.
+-}
+data ComputeMode
+  = DefaultCompute
+  | HeadCompute
+  | IgnoreAbstract
+  deriving (Eq, Show, Enum, Bounded)
 
 {- | The "Have:" part of the goal display (EmacsTop.hs), consisting of
 the inferred type of the user's expression and its boundary faces.

@@ -11,7 +11,7 @@ import Autodocodec (
   toJSONViaCodec,
   (.=),
  )
-import Control.Applicative ((<|>))
+import Control.Applicative (optional, (<|>))
 import Control.Exception (
   Exception,
   Handler (..),
@@ -140,6 +140,8 @@ import AgdaMCP.Protocol (
   CaseSplitResponse,
   CheckRequest (..),
   CheckResponse,
+  ComputeRequest (..),
+  ComputeResponse,
   GiveItem (..),
   GiveItemAction (..),
   GiveRequest (..),
@@ -161,6 +163,10 @@ import AgdaMCP.Protocol (
   checkExpressionHelp,
   checkTool,
   codecSchema,
+  computeExpressionHelp,
+  computeModeHelp,
+  computeTool,
+  defaultComputeMode,
   defaultNormalization,
   defaultTimeout,
   giveExpressionHelp,
@@ -174,11 +180,14 @@ import AgdaMCP.Protocol (
   loadPathHelp,
   loadTool,
   normalizationHelp,
+  parseComputeMode,
   parseGoalId,
   parseLoadId,
   parseNormalization,
   parseVariable,
+  renderComputeMode,
   renderNormalization,
+  scopeHelp,
   timeoutHelp,
  )
 import AgdaMCP.Protocol.Client qualified as Client
@@ -266,6 +275,10 @@ runCommand (Invocation json command') =
       daemon <- findProjectDaemon
       (,Success) . render (toolRender inferTool) json
         <$> withDaemon daemon (flip Client.infer request)
+    Compute request -> do
+      daemon <- findProjectDaemon
+      (,Success) . render (toolRender computeTool) json
+        <$> withDaemon daemon (flip Client.compute request)
     CaseSplit request -> do
       daemon <- findProjectDaemon
       (,Success) . render (toolRender caseSplitTool) json
@@ -306,6 +319,7 @@ data Command
   | Goal (TimedRequest GoalRequest)
   | Check (TimedRequest CheckRequest)
   | Infer (TimedRequest InferRequest)
+  | Compute (TimedRequest ComputeRequest)
   | CaseSplit (TimedRequest CaseSplitRequest)
   | Status
   | Stop
@@ -318,6 +332,7 @@ data SchemaSubject
   | SchemaGoal
   | SchemaCheck
   | SchemaInfer
+  | SchemaCompute
   | SchemaCaseSplit
   | SchemaStatus
   | SchemaStop
@@ -450,17 +465,41 @@ invocationParser =
             )
           <> toolSubcommand
             inferTool
-            [ "agdai infer 0b7da0-6 0 'm + n'"
-            , "agdai infer 0b7da0-6 0 'm + n' --normalization normalized"
+            [ "agdai infer 0b7da0-6 '_+_'"
+            , "agdai infer 0b7da0-6 'm + n' --goal 0"
+            , "agdai infer 0b7da0-6 'm + n' --goal 0 --normalization normalized"
             ]
             ( fmap Infer . timedParser $
                 InferRequest
                   <$> loadIdArgument
-                  <*> goalArgument
+                  <*> scopeOption
                   <*> normalizationOption
                   <*> strArgument
                     ( metavar "EXPRESSION"
                         <> help (Text.unpack inferExpressionHelp)
+                    )
+            )
+          <> toolSubcommand
+            computeTool
+            [ "agdai compute 0b7da0-6 '2 + 2'"
+            , "agdai compute 0b7da0-6 'm + suc n' --goal 0"
+            , "agdai compute 0b7da0-6 'm + suc n' --goal 0 --mode head"
+            ]
+            ( fmap Compute . timedParser $
+                ComputeRequest
+                  <$> loadIdArgument
+                  <*> scopeOption
+                  <*> option
+                    (eitherReader $ parseComputeMode . Text.pack)
+                    ( long "mode"
+                        <> metavar "MODE"
+                        <> value defaultComputeMode
+                        <> showDefaultWith (Text.unpack . renderComputeMode)
+                        <> help (Text.unpack computeModeHelp)
+                    )
+                  <*> strArgument
+                    ( metavar "EXPRESSION"
+                        <> help (Text.unpack computeExpressionHelp)
                     )
             )
           <> toolSubcommand
@@ -550,6 +589,11 @@ invocationParser =
     argument
       (eitherReader $ parseGoalId . Text.pack)
       (metavar "GOAL" <> help (Text.unpack goalHelp))
+  scopeOption =
+    optional $
+      option
+        (eitherReader $ parseGoalId . Text.pack)
+        (long "goal" <> metavar "GOAL" <> help (Text.unpack scopeHelp))
   normalizationOption =
     option
       (eitherReader $ parseNormalization . Text.pack)
@@ -570,6 +614,7 @@ parseSchemaSubject "give" = Right SchemaGive
 parseSchemaSubject "goal" = Right SchemaGoal
 parseSchemaSubject "check" = Right SchemaCheck
 parseSchemaSubject "infer" = Right SchemaInfer
+parseSchemaSubject "compute" = Right SchemaCompute
 parseSchemaSubject "case-split" = Right SchemaCaseSplit
 parseSchemaSubject "status" = Right SchemaStatus
 parseSchemaSubject "stop" = Right SchemaStop
@@ -581,6 +626,7 @@ subjectSchema SchemaGive = codecSchema @(TimedResponse GiveResponse)
 subjectSchema SchemaGoal = codecSchema @(TimedResponse GoalResponse)
 subjectSchema SchemaCheck = codecSchema @(TimedResponse CheckResponse)
 subjectSchema SchemaInfer = codecSchema @(TimedResponse InferResponse)
+subjectSchema SchemaCompute = codecSchema @(TimedResponse ComputeResponse)
 subjectSchema SchemaCaseSplit = codecSchema @(TimedResponse CaseSplitResponse)
 subjectSchema SchemaStatus = codecSchema @StatusOutput
 subjectSchema SchemaStop = codecSchema @StopOutput

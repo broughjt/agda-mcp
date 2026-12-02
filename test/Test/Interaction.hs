@@ -27,12 +27,15 @@ import AgdaMCP.Interaction (
   InteractionState,
   newInteractionState,
  )
+import AgdaMCP.Interaction.Commands.Compute qualified as Compute
+import AgdaMCP.Interaction.Commands.ComputeToplevel qualified as ComputeToplevel
 import AgdaMCP.Interaction.Commands.Context qualified as Context
 import AgdaMCP.Interaction.Commands.ElaborateGive qualified as ElaborateGive
 import AgdaMCP.Interaction.Commands.Give qualified as Give
 import AgdaMCP.Interaction.Commands.Goal qualified as Goal
 import AgdaMCP.Interaction.Commands.GoalCheck qualified as GoalCheck
 import AgdaMCP.Interaction.Commands.GoalInfer qualified as GoalInfer
+import AgdaMCP.Interaction.Commands.InferToplevel qualified as InferToplevel
 import AgdaMCP.Interaction.Commands.Intro qualified as Intro
 import AgdaMCP.Interaction.Commands.Load (LoadedFile (..), load)
 import AgdaMCP.Interaction.Commands.Load qualified as Load
@@ -44,6 +47,7 @@ import AgdaMCP.Interaction.Commands.MakeCase qualified as MakeCase
 import AgdaMCP.Interaction.Commands.Metas qualified as Metas
 import AgdaMCP.Interaction.Commands.Refine qualified as Refine
 import AgdaMCP.Model (
+  ComputeMode (..),
   ContextEntry (..),
   Error (..),
   GiveAction (..),
@@ -86,6 +90,8 @@ tests =
           , contextTests
           , goalTests
           , inferCheckTests
+          , computeTests
+          , toplevelTests
           , giveFamilyTests
           , giveTests
           , refineTests
@@ -920,6 +926,134 @@ inferCheckTests warm =
               [AsIs, Instantiated, HeadNormal, Simplified, Normalized]
           liftIO $ terms @?= ["twice 2", "twice 2", "4", "twice 2", "4"]
     ]
+
+computeTests :: IO InteractionState -> TestTree
+computeTests warm =
+  testGroup
+    "Compute"
+    [ testCase "an expression involving local variables is normalized" $
+        withFixtureSession warm "test/fixtures/Compute.agda" $ \path -> do
+          void $
+            load Load.Request {Load.requestPath = path, Load.requestArguments = []}
+              >>= liftIO . expectLoadOk "load"
+
+          computed <- computeAt DefaultCompute (GoalId 0) "twice (suc n)"
+          liftIO $ computed @?= Right "suc (n + suc n)"
+    , testCase "the compute mode dictates how much an expression is computed" $
+        withFixtureSession warm "test/fixtures/Compute.agda" $ \path -> do
+          void $
+            load Load.Request {Load.requestPath = path, Load.requestArguments = []}
+              >>= liftIO . expectLoadOk "load"
+
+          headNormal <- computeAt HeadCompute (GoalId 0) "λ (m : ℕ) → twice 1"
+          abstract <- computeAt DefaultCompute (GoalId 0) "secret"
+          unfolded <- computeAt IgnoreAbstract (GoalId 0) "secret"
+          liftIO $ do
+            headNormal @?= Right "λ m → twice 1"
+            abstract @?= Right "secret"
+            unfolded @?= Right "5"
+    , testCase "a bogus goal id is rejected" $
+        withFixtureSession warm "test/fixtures/Compute.agda" $ \path -> do
+          void $
+            load Load.Request {Load.requestPath = path, Load.requestArguments = []}
+              >>= liftIO . expectLoadOk "load"
+
+          computed <- computeAt DefaultCompute bogusGoalId "zero"
+          liftIO $ computed @?= Left (GoalUnknownId bogusGoalId)
+    ]
+ where
+  computeAt :: ComputeMode -> GoalId -> Text -> InteractionM Compute.Response
+  computeAt mode goalId' expression =
+    expectLoaded $
+      Compute.compute
+        Compute.Request
+          { Compute.requestMode = mode
+          , Compute.requestGoalId = goalId'
+          , Compute.requestExpression = expression
+          }
+
+toplevelTests :: IO InteractionState -> TestTree
+toplevelTests warm =
+  testGroup
+    "Top level"
+    [ testCase "private definitions and module parameters are in scope" $
+        withFixtureSession warm "test/fixtures/Compute.agda" $ \path -> do
+          void $
+            load Load.Request {Load.requestPath = path, Load.requestArguments = []}
+              >>= liftIO . expectLoadOk "load"
+
+          parameterized <- inferToplevel "identity"
+          private <- computeToplevel DefaultCompute "twice hidden"
+          liftIO $ do
+            parameterized @?= Right "A → A"
+            private @?= Right "6"
+    , testCase "local definitions and variables are not in scope" $
+        withFixtureSession warm "test/fixtures/Compute.agda" $ \path -> do
+          void $
+            load Load.Request {Load.requestPath = path, Load.requestArguments = []}
+              >>= liftIO . expectLoadOk "load"
+
+          inferred <- inferToplevel "inner"
+          computed <- computeToplevel DefaultCompute "twice n"
+          liftIO $
+            mapM_
+              ( \(label, response) ->
+                  either
+                    ( \e ->
+                        assertBool
+                          (label <> ": expected \"NotInScope\" within " <> show (errorMessage e))
+                          ("NotInScope" `Text.isInfixOf` errorMessage e)
+                    )
+                    (assertFailure . ((label <> ": expected an error, got ") <>) . show)
+                    response
+              )
+              [("infer", inferred), ("compute", computed)]
+    , testCase "the mode dictates how much an expression is computed" $
+        withFixtureSession warm "test/fixtures/Compute.agda" $ \path -> do
+          void $
+            load Load.Request {Load.requestPath = path, Load.requestArguments = []}
+              >>= liftIO . expectLoadOk "load"
+
+          headNormal <- computeToplevel HeadCompute "λ (m : ℕ) → twice 1"
+          abstract <- computeToplevel DefaultCompute "secret"
+          unfolded <- computeToplevel IgnoreAbstract "secret"
+          liftIO $ do
+            headNormal @?= Right "λ m → twice 1"
+            abstract @?= Right "secret"
+            unfolded @?= Right "5"
+    , testCase "the type is rendered at the requested normalization" $
+        withFixtureSession warm "test/fixtures/InferCheck.agda" $ \path -> do
+          void $
+            load Load.Request {Load.requestPath = path, Load.requestArguments = []}
+              >>= liftIO . expectLoadOk "load"
+
+          asIs <- inferToplevelAt AsIs "twiceTwo"
+          normalized <- inferToplevelAt Normalized "twiceTwo"
+          liftIO $ do
+            asIs @?= Right "Twice 2"
+            normalized @?= Right "P 4"
+    ]
+ where
+  inferToplevel :: Text -> InteractionM InferToplevel.Response
+  inferToplevel = inferToplevelAt AsIs
+
+  inferToplevelAt :: Normalization -> Text -> InteractionM InferToplevel.Response
+  inferToplevelAt normalization expression =
+    expectLoaded $
+      InferToplevel.inferToplevel
+        InferToplevel.Request
+          { InferToplevel.requestNormalization = normalization
+          , InferToplevel.requestExpression = expression
+          }
+
+  computeToplevel :: ComputeMode -> Text -> InteractionM ComputeToplevel.Response
+  computeToplevel mode expression =
+    expectLoaded $
+      ComputeToplevel.computeToplevel
+        ComputeToplevel.Request
+          { ComputeToplevel.requestMode = mode
+          , ComputeToplevel.requestExpression = expression
+          }
 
 giveFamilyTests :: IO InteractionState -> TestTree
 giveFamilyTests warm =

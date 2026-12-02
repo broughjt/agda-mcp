@@ -24,6 +24,8 @@ module AgdaMCP.Protocol (
   CheckResponse (..),
   InferRequest (..),
   InferResponse (..),
+  ComputeRequest (..),
+  ComputeResponse (..),
   CaseSplitRequest (..),
   CaseSplitResponse (..),
   TimedRequest (..),
@@ -34,6 +36,7 @@ module AgdaMCP.Protocol (
   goalTool,
   checkTool,
   inferTool,
+  computeTool,
   caseSplitTool,
   timeoutHelp,
   defaultTimeout,
@@ -41,13 +44,19 @@ module AgdaMCP.Protocol (
   loadArgumentsHelp,
   loadIdHelp,
   goalHelp,
+  scopeHelp,
   giveExpressionHelp,
   checkExpressionHelp,
   inferExpressionHelp,
+  computeExpressionHelp,
   normalizationHelp,
   defaultNormalization,
   renderNormalization,
   parseNormalization,
+  computeModeHelp,
+  defaultComputeMode,
+  renderComputeMode,
+  parseComputeMode,
   parseGoalId,
   parseLoadId,
   parseVariable,
@@ -67,6 +76,8 @@ import AgdaMCP.Protocol.Tools (
   CaseSplitResponse (..),
   CheckRequest (..),
   CheckResponse (..),
+  ComputeRequest (..),
+  ComputeResponse (..),
   GiveItem (..),
   GiveItemAction (..),
   GiveRequest (..),
@@ -85,6 +96,10 @@ import AgdaMCP.Protocol.Tools (
   caseSplitTool,
   checkExpressionHelp,
   checkTool,
+  computeExpressionHelp,
+  computeModeHelp,
+  computeTool,
+  defaultComputeMode,
   defaultNormalization,
   defaultTimeout,
   giveExpressionHelp,
@@ -98,11 +113,14 @@ import AgdaMCP.Protocol.Tools (
   loadPathHelp,
   loadTool,
   normalizationHelp,
+  parseComputeMode,
   parseGoalId,
   parseLoadId,
   parseNormalization,
   parseVariable,
+  renderComputeMode,
   renderNormalization,
+  scopeHelp,
   timeoutHelp,
  )
 import AgdaMCP.Protocol.Tools.Schema (codecSchema)
@@ -115,6 +133,8 @@ data Method request response where
   Goal :: Method (TimedRequest GoalRequest) (TimedResponse GoalResponse)
   Check :: Method (TimedRequest CheckRequest) (TimedResponse CheckResponse)
   Infer :: Method (TimedRequest InferRequest) (TimedResponse InferResponse)
+  Compute ::
+    Method (TimedRequest ComputeRequest) (TimedResponse ComputeResponse)
   CaseSplit ::
     Method (TimedRequest CaseSplitRequest) (TimedResponse CaseSplitResponse)
 
@@ -126,6 +146,7 @@ methodName Give = "give"
 methodName Goal = "goal"
 methodName Check = "check"
 methodName Infer = "infer"
+methodName Compute = "compute"
 methodName CaseSplit = "case-split"
 
 data SomeMethod where
@@ -143,6 +164,7 @@ methods =
   , SomeMethod Goal
   , SomeMethod Check
   , SomeMethod Infer
+  , SomeMethod Compute
   , SomeMethod CaseSplit
   ]
 

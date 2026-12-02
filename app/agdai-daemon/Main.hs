@@ -132,6 +132,7 @@ handler daemon method request = case method of
   Goal -> runTool $ Tools.timed Tools.goal request
   Check -> runTool $ Tools.timed Tools.check request
   Infer -> runTool $ Tools.timed Tools.infer request
+  Compute -> runTool $ Tools.timed Tools.compute request
   CaseSplit -> runTool $ Tools.caseSplit request
  where
   -- A tool call that throws leaves the state as it was before the call.
@@ -251,6 +252,7 @@ idleShutdown timeout = do
   doesCount Goal = True
   doesCount Check = True
   doesCount Infer = True
+  doesCount Compute = True
   doesCount CaseSplit = True
 
 -- Helpers

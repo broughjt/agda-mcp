@@ -35,7 +35,7 @@ done
 {"goal":1,"kind":"error"}
 ```
 
-Right now, the supported interactive commands are `load`, `goal`, `give` (and refine), `infer`, `check`, and `case-split`. I plan to add more as I get time, prioritized roughly by which ones I would find most useful. In the meantime, if a command you want is missing, feel free to submit an issue or make a PR.
+Right now, the supported interactive commands are `load`, `goal`, `give` (and refine), `infer`, `compute`, `check`, and `case-split`. I plan to add more as I get time, prioritized roughly by which ones I would find most useful. In the meantime, if a command you want is missing, feel free to submit an issue or make a PR.
 
 There is support for both Agda 2.8 and Agda 2.9. Agda 2.9.0 was released towards the end of my work on v0.1, but I anticipate it might take a while for everyone to switch over (for example, nixpkgs hasn't added Agda 2.9 yet).
 
