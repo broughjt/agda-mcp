@@ -50,7 +50,7 @@ One thing to know is that we call Agda as a Haskell library instead of talking t
 You will need GHC 9.12 and `cabal`. Clone the repository:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/broughjt/agda-mcp
+git clone --branch v0.2.0 https://github.com/broughjt/agda-mcp
 cd agda-mcp
 cabal update
 ```
