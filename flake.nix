@@ -59,12 +59,6 @@
             # and so would put a second crypton beside mcp-server's. We do not
             # serve HTTPS.
             warp = pkgs.haskell.lib.disableCabalFlag super.warp "x509";
-            # mcp-server's HTTP transport uses `hOrigin`, which nixpkgs'
-            # http-types 0.12.4 predates. We do not serve HTTP, but the module
-            # is still part of the library and has to compile.
-            http-types = pkgs.haskell.lib.dontCheck (
-              hackage self "http-types" "0.12.6" "sha256-bGrVUTZnP1NFVwR0apgNLolKPW3cJdVW4jSBSlV7srg=" { }
-            );
           };
         };
         # Agda libraries carry interface files built by the Agda that built
