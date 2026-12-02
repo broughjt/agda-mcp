@@ -4,14 +4,14 @@
 
 ### Breaking
 
-- `agdai infer` takes its goal as a flag instead of a positional argument, so `agdai infer LOAD_ID GOAL EXPRESSION` is now `agdai infer LOAD_ID EXPRESSION --goal GOAL`.
+- The `agdai infer` command now takes its goal as a flag instead of a positional argument, so `agdai infer LOAD_ID GOAL EXPRESSION` is now written `agdai infer LOAD_ID EXPRESSION --goal GOAL`.
 
 ### Added
 
-- `compute` computes the normal form of an expression, either at a specified goal or at the top level of the file.
-- `infer` works at the top level of the file when no goal is given.
-- `agdai`, `agdai-daemon`, and `agda-mcp` have a `--version` flag. For `agdai-daemon` and `agda-mcp`, it includes the Agda version they were built with.
-- `agdai status` reports the Agda version of the running daemon, as `agda_version` in the `--json` output.
+- New `compute` command, which computes the normal form of an expression, either at a specified goal or at the top level of the file.
+- The `infer` command now works at the top level of the file when no goal is specified.
+- New `--version` flag for `agdai`, `agdai-daemon`, and `agda-mcp`.
+- The `agdai status` command now reports the Agda version of the daemon.
 
 ## 0.1.0 (2026-12-02)
 
