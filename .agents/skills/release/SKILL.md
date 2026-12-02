@@ -5,11 +5,11 @@ description: Cut a release of agda-mcp. Proposes the version, drafts missing cha
 
 # Cut a release
 
-The user writes the release notes and decides when the release becomes public. You do the rest. There are two places to stop and wait: step 2, while the user edits the changelog, and step 5, before anything is pushed. Asking for a release is not the confirmation step 5 needs.
+The user writes the release notes and decides when the release becomes public. You do the rest. There are two places to stop and wait: step 2, while the user edits the changelog if you drafted anything, and step 5, before anything is pushed. Asking for a release is not the confirmation step 5 needs.
 
 ## 1. Check the starting point
 
-Run `git fetch --tags origin`. Releases are cut from `main`, with a clean working tree and nothing on `origin/main` that is missing locally. If the work to release is on another branch, or any of this does not hold, say so and ask. Do not merge, stash or rebase on your own.
+Run `git fetch --tags origin`. Releases are cut from `main`, with a clean working tree, nothing on `origin/main` that is missing locally, and no `fixup!`, `squash!` or `amend!` commits in `git log --oneline origin/main..main`. If the work to release is on another branch, or any of this does not hold, say so and ask. Do not merge, stash or rebase on your own.
 
 Find the last release with `git describe --tags --abbrev=0 --match 'v*'`.
 
@@ -21,7 +21,7 @@ Compare what you find with the entries under `## Unreleased` in `CHANGELOG.md`, 
 
 Choose the version. A change that breaks that interface increases the second number (0.1 to 0.2), and any other change increases the third. The tag and the changelog have three numbers (`v0.2.0`, `0.2.0`), and the cabal file has a fourth, always 0 (`0.2.0.0`).
 
-Tell the user the version you propose and the change that decides it, and which entries you drafted. Then wait while they edit `CHANGELOG.md`. Read the file again when they are done, and leave their wording alone.
+Tell the user the version you propose and the change that decides it, and which entries you drafted. If you drafted any or found one that is wrong, wait while they edit `CHANGELOG.md`, then read the file again and leave their wording alone. Otherwise go on.
 
 ## 3. Make the release commit
 
