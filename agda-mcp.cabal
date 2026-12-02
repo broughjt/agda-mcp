@@ -10,7 +10,19 @@ license-file: LICENSE
 copyright: (c) 2026 Jackson Brough
 author: Jackson Brough
 maintainer: jacksontbrough@gmail.com
+homepage: https://github.com/broughjt/agda-mcp
+bug-reports: https://github.com/broughjt/agda-mcp/issues
 build-type: Simple
+tested-with: GHC == 9.12.4
+extra-doc-files:
+  README.md
+extra-source-files:
+  test/fixtures/**/*.agda
+  test/fixtures/*.lagda.md
+
+source-repository head
+  type: git
+  location: https://github.com/broughjt/agda-mcp.git
 
 library model
   visibility: private
@@ -18,8 +30,8 @@ library model
   exposed-modules:
     AgdaMCP.Model
   build-depends:
-      base >= 4.18 && < 5,
-      text
+      base ^>= 4.21.2.0,
+      text ^>= 2.1.4
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -48,10 +60,10 @@ library interaction
   build-depends:
       Agda == 2.9.*,
       agda-mcp:model,
-      base >= 4.18 && < 5,
-      mtl,
-      stm,
-      text
+      base ^>= 4.21.2.0,
+      mtl ^>= 2.3.2,
+      stm ^>= 2.5.3.1,
+      text ^>= 2.1.4
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -63,14 +75,14 @@ library protocol-tools
     AgdaMCP.Protocol.Tools
     AgdaMCP.Protocol.Tools.Schema
   build-depends:
-      aeson,
+      aeson ^>= 2.2.5.1,
       agda-mcp:model,
-      autodocodec,
-      autodocodec-schema,
-      base >= 4.18 && < 5,
-      containers,
-      text,
-      unordered-containers
+      autodocodec ^>= 0.6.0.0,
+      autodocodec-schema ^>= 0.2.0.2,
+      base ^>= 4.21.2.0,
+      containers ^>= 0.7,
+      text ^>= 2.1.4,
+      unordered-containers ^>= 0.2.21
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -86,12 +98,12 @@ library tools
       agda-mcp:interaction,
       agda-mcp:model,
       agda-mcp:protocol-tools,
-      atomic-write,
-      base >= 4.18 && < 5,
-      containers,
-      mtl,
-      random,
-      text
+      atomic-write ^>= 0.2.1.1,
+      base ^>= 4.21.2.0,
+      containers ^>= 0.7,
+      mtl ^>= 2.3.2,
+      random ^>= 1.3.1,
+      text ^>= 2.1.4
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -103,9 +115,9 @@ library protocol
     AgdaMCP.Protocol
   build-depends:
       agda-mcp:protocol-tools,
-      autodocodec,
-      base >= 4.18 && < 5,
-      text
+      autodocodec ^>= 0.6.0.0,
+      base ^>= 4.21.2.0,
+      text ^>= 2.1.4
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -116,13 +128,13 @@ library protocol-client
   exposed-modules:
     AgdaMCP.Protocol.Client
   build-depends:
-      aeson,
+      aeson ^>= 2.2.5.1,
       agda-mcp:protocol,
-      autodocodec,
-      base >= 4.18 && < 5,
-      bytestring,
-      jsonrpc >= 0.2.1 && < 0.3,
-      text
+      autodocodec ^>= 0.6.0.0,
+      base ^>= 4.21.2.0,
+      bytestring ^>= 0.12.2.0,
+      jsonrpc ^>= 0.2.1.0,
+      text ^>= 2.1.4
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -133,17 +145,17 @@ library protocol-server
   exposed-modules:
     AgdaMCP.Protocol.Server
   build-depends:
-      aeson,
+      aeson ^>= 2.2.5.1,
       agda-mcp:protocol,
-      async,
-      autodocodec,
-      base >= 4.18 && < 5,
-      bytestring,
-      containers,
-      jsonrpc >= 0.2.1 && < 0.3,
-      network,
-      stm,
-      text
+      async ^>= 2.2.6,
+      autodocodec ^>= 0.6.0.0,
+      base ^>= 4.21.2.0,
+      bytestring ^>= 0.12.2.0,
+      containers ^>= 0.7,
+      jsonrpc ^>= 0.2.1.0,
+      network ^>= 3.2.9.0,
+      stm ^>= 2.5.3.1,
+      text ^>= 2.1.4
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -162,14 +174,14 @@ test-suite agda-mcp-test
       agda-mcp:interaction,
       agda-mcp:model,
       agda-mcp:tools,
-      base >= 4.18 && < 5,
-      directory,
-      filepath,
-      mtl,
-      tasty,
-      tasty-hunit,
-      temporary,
-      text,
+      base ^>= 4.21.2.0,
+      directory ^>= 1.3.10.1,
+      filepath ^>= 1.5.5.0,
+      mtl ^>= 2.3.2,
+      tasty ^>= 1.5.4,
+      tasty-hunit ^>= 0.10.2,
+      temporary ^>= 1.3,
+      text ^>= 2.1.4,
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -181,15 +193,15 @@ executable agda-mcp
   main-is: Main.hs
   hs-source-dirs: app/agda-mcp
   build-depends:
-      aeson,
+      aeson ^>= 2.2.5.1,
       agda-mcp:protocol-tools,
       agda-mcp:tools,
-      autodocodec,
-      base >= 4.18 && < 5,
-      mcp-server >= 0.3.0.1 && < 0.4,
-      mtl,
-      optparse-applicative,
-      text,
+      autodocodec ^>= 0.6.0.0,
+      base ^>= 4.21.2.0,
+      mcp-server ^>= 0.3.0.2,
+      mtl ^>= 2.3.2,
+      optparse-applicative ^>= 0.19.0.0,
+      text ^>= 2.1.4,
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -206,22 +218,22 @@ executable agdai
   main-is: Main.hs
   hs-source-dirs: app/agdai
   build-depends:
-      aeson,
+      aeson ^>= 2.2.5.1,
       agda-mcp:protocol,
       agda-mcp:protocol-client,
-      autodocodec,
-      base >= 4.18 && < 5,
-      bytestring,
-      cryptohash-sha256,
-      directory,
-      filelock,
-      filepath,
-      jsonrpc >= 0.2.1 && < 0.3,
-      network,
-      optparse-applicative,
-      process,
-      text,
-      time,
+      autodocodec ^>= 0.6.0.0,
+      base ^>= 4.21.2.0,
+      bytestring ^>= 0.12.2.0,
+      cryptohash-sha256 ^>= 0.11.102.1,
+      directory ^>= 1.3.10.1,
+      filelock ^>= 0.1.1.9,
+      filepath ^>= 1.5.5.0,
+      jsonrpc ^>= 0.2.1.0,
+      network ^>= 3.2.9.0,
+      optparse-applicative ^>= 0.19.0.0,
+      process ^>= 1.6.26.1,
+      text ^>= 2.1.4,
+      time ^>= 1.14,
   default-language: GHC2021
   ghc-options:
       -Wall
@@ -241,15 +253,15 @@ executable agdai-daemon
       agda-mcp:protocol,
       agda-mcp:protocol-server,
       agda-mcp:tools,
-      async,
-      base >= 4.18 && < 5,
-      directory,
-      mtl,
-      network,
-      optparse-applicative,
-      stm,
-      text,
-      unix,
+      async ^>= 2.2.6,
+      base ^>= 4.21.2.0,
+      directory ^>= 1.3.10.1,
+      mtl ^>= 2.3.2,
+      network ^>= 3.2.9.0,
+      optparse-applicative ^>= 0.19.0.0,
+      stm ^>= 2.5.3.1,
+      text ^>= 2.1.4,
+      unix ^>= 2.8.8.0,
   default-language: GHC2021
   ghc-options:
       -Wall
