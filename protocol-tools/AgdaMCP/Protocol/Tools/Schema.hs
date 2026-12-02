@@ -3,7 +3,7 @@
 
 module AgdaMCP.Protocol.Tools.Schema (codecSchema, schemaKeywords) where
 
-import Autodocodec (Bounds (..), HasCodec)
+import Autodocodec (Bounds (..), HasCodec, StringBounds (..))
 import Autodocodec.Schema (
   JSONSchema (..),
   KeyRequirement (..),
@@ -71,7 +71,7 @@ hoistDefinitions :: JSONSchema -> (Map Text JSONSchema, JSONSchema)
 hoistDefinitions AnySchema = pure AnySchema
 hoistDefinitions NullSchema = pure NullSchema
 hoistDefinitions BoolSchema = pure BoolSchema
-hoistDefinitions StringSchema = pure StringSchema
+hoistDefinitions (StringSchema bounds) = pure $ StringSchema bounds
 hoistDefinitions (IntegerSchema bounds) = pure $ IntegerSchema bounds
 hoistDefinitions (NumberSchema bounds) = pure $ NumberSchema bounds
 hoistDefinitions (ArraySchema items) = ArraySchema <$> hoistDefinitions items
@@ -101,12 +101,15 @@ hoistObjectDefinitions (ObjectOneOfSchema choices) =
   ObjectOneOfSchema <$> traverse hoistObjectDefinitions choices
 
 -- This roughly tracks the conversion from @JSONSchema@ to JSON here:
--- https://hackage.haskell.org/package/autodocodec-schema-0.2.0.1/docs/src/Autodocodec.Schema.html#line-87
+-- https://hackage.haskell.org/package/autodocodec-schema-0.2.0.2/docs/src/Autodocodec.Schema.html#line-87
 schemaKeywords :: JSONSchema -> Object
 schemaKeywords AnySchema = mempty
 schemaKeywords NullSchema = "type" .= String "null"
 schemaKeywords BoolSchema = "type" .= String "boolean"
-schemaKeywords StringSchema = "type" .= String "string"
+schemaKeywords (StringSchema bounds) =
+  "type" .= String "string"
+    <> foldMap ("minLength" .=) (stringBoundsMinLength bounds)
+    <> foldMap ("maxLength" .=) (stringBoundsMaxLength bounds)
 schemaKeywords (IntegerSchema bounds) = "type" .= String "integer" <> boundsKeywords bounds
 schemaKeywords (NumberSchema bounds) = "type" .= String "number" <> boundsKeywords bounds
 schemaKeywords (ArraySchema items) =
