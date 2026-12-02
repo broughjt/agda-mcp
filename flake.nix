@@ -24,7 +24,7 @@
           self: pkg: ver: sha256:
           self.callHackageDirect { inherit pkg ver sha256; };
         haskellPackages = pkgs.haskellPackages.override {
-          overrides = self: super: {
+          overrides = self: _: {
             # Replacing Agda drops what nixpkgs' configuration-nix.nix does to
             # its own, so the first four steps repeat it.
             Agda = pkgs.lib.pipe (self.callCabal2nix "Agda" agda { }) (
@@ -52,10 +52,6 @@
             jsonrpc = hackage self "jsonrpc" "0.2.1.0" "sha256-Yq7+ZGyazdN+KfJQIE8F4CZRQ87+f2iOJg2ma1+ZefE=" { };
             # nixpkgs ships mcp-server 0.2.0.2, but we need the 0.3 API.
             mcp-server = hackage self "mcp-server" "0.3.0.2" "sha256-cSMLff+KPdMXHBSx/Mq8jQDidJJ2jkrulQIMa2ZhGYI=" { };
-            # warp's `x509` flag pulls in crypton-x509, which needs crypton < 1.1
-            # and so would put a second crypton beside mcp-server's. We do not
-            # serve HTTPS.
-            warp = pkgs.haskell.lib.disableCabalFlag super.warp "x509";
           };
         };
         # Agda libraries carry interface files built by the Agda that built
