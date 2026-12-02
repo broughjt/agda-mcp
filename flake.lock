@@ -17,23 +17,6 @@
         "type": "github"
       }
     },
-    "agda-stdlib": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1794905988,
-        "narHash": "sha256-7TFjdpqG6tv6qTtWdaGhVXXR7RJYL1R4QlKkYaWdVvI=",
-        "owner": "agda",
-        "repo": "agda-stdlib",
-        "rev": "ac7c79b24ecf16cf82decc872d2690c2ee9d8498",
-        "type": "github"
-      },
-      "original": {
-        "owner": "agda",
-        "ref": "v2.4.1",
-        "repo": "agda-stdlib",
-        "type": "github"
-      }
-    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -71,7 +54,6 @@
     "root": {
       "inputs": {
         "agda": "agda",
-        "agda-stdlib": "agda-stdlib",
         "flake-utils": "flake-utils",
         "nixpkgs": "nixpkgs"
       }

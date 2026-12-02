@@ -8,14 +8,10 @@
       url = "github:agda/agda/v2.9.0";
       flake = false;
     };
-    agda-stdlib = {
-      url = "github:agda/agda-stdlib/v2.4.1";
-      flake = false;
-    };
   };
 
   outputs =
-    { nixpkgs, flake-utils, agda, agda-stdlib, ... }:
+    { nixpkgs, flake-utils, agda, ... }:
     flake-utils.lib.eachDefaultSystem (
       system:
       let
@@ -56,14 +52,7 @@
         };
         # Agda libraries carry interface files built by the Agda that built
         # them, so they have to come from the same Agda as ours.
-        agdaPackages = (pkgs.agdaPackages.override { inherit (haskellPackages) Agda; }).overrideScope (
-          final: prev: {
-            standard-library = prev.standard-library.overrideAttrs {
-              version = "2.4.1";
-              src = agda-stdlib;
-            };
-          }
-        );
+        agdaPackages = pkgs.agdaPackages.override { inherit (haskellPackages) Agda; };
         standardLibrary = agdaPackages.standard-library;
         packageName = "agda-mcp";
         unwrapped = pkgs.lib.pipe (haskellPackages.callCabal2nix packageName ./. { }) (
