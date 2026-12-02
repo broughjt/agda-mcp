@@ -20,6 +20,7 @@ import Agda.Interaction.Options (
   defaultOptions,
   runOptM,
  )
+import Agda.Setup (setup)
 import Agda.TypeChecking.Monad (
   PersistentTCState (..),
   TCErr (..),
@@ -70,6 +71,12 @@ newInteractionState arguments =
 
 newInteractionStateWith :: CommandLineOptions -> IO InteractionState
 newInteractionStateWith options = do
+  -- Agda has a collection of embedded data files that include the
+  -- @Agda.Builtin@ modules, and it needs those to be present for it to
+  -- work. The @setup@ function finds the appropriate data directory and writes
+  -- them out. Agda calls this in @main@. Since we are calling Agda as a
+  -- library, we have to do it ourselves here.
+  setup False
   -- The queue is inert--nothing ever uses it. We just need to pass it because
   -- @CommandState@ has a @commandQueue@ field which needs to be
   -- initialized. Normally, Agda runs in a separate thread and receives commands
